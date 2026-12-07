@@ -88,7 +88,7 @@ const STATS_AGAIN_MS = 30_000;
 const RUNS_MAX = 1000;
 const FEED_FIRST = 40;
 const RECENT_MAX = 30;
-const VERSION = 'Clipville 0.8.1';
+const VERSION = 'Clipville 0.8.2';
 /** Tamanho máximo de uma resposta escrita e de uma nota (o Paperclip aceita mais; aqui é contra colar algo por engano). */
 const ANSWER_MAX = 20_000;
 const NOTE_MAX = 4_000;
@@ -157,6 +157,8 @@ interface PcIssue {
   createdAt?: string;
   createdByUserId?: string | null;
   createdByAgentId?: string | null;
+  /** De onde a tarefa veio: a conversa em que a pessoa pediu, ou a tarefa em que o agente trabalhava. */
+  originIssueId?: string | null;
   /** A tarefa-mãe, quando esta é uma etapa (tarefa filha) de outro pedido. */
   parentId?: string | null;
   /** Quando foi concluída ou cancelada (para o "Meu dia"). */
@@ -1847,14 +1849,27 @@ function historyRun(r: PcRun): HRun {
   return out;
 }
 
+/**
+ * Tarefa que um agente criou a partir de uma conversa com uma pessoa (desde a 0.8.2): ela conta como pedido dessa pessoa.
+ * O Paperclip guarda a conversa de origem em `originIssueId`, e a tarefa nascida de conversa fica sem tarefa-mãe (por
+ * desenho do Paperclip); as etapas que o agente cria para o time apontam para o pedido e têm tarefa-mãe.
+ */
+const chatOrigin = (i: PcIssue): string | null =>
+  i.createdByAgentId && !i.parentId && i.originIssueId ? i.originIssueId : null;
+
 function historyTasks(list: readonly PcIssue[]): HTask[] {
+  const fromChat = (i: PcIssue): boolean => {
+    const origin = chatOrigin(i);
+    const kind = origin ? issueInfo.get(origin)?.kind : undefined;
+    return kind === 'mine' || kind === 'other';
+  };
   return list
     .filter((i) => !i.conversationAgentId)
     .map((i) => ({
       id: i.id,
       createdAt: ms(i.createdAt, 0),
       ...(i.completedAt ? { completedAt: ms(i.completedAt, 0) } : {}),
-      byPerson: !!i.createdByUserId && !i.createdByAgentId,
+      byPerson: (!!i.createdByUserId && !i.createdByAgentId) || fromChat(i),
       ...(i.assigneeAgentId ? { assigneeAgentId: i.assigneeAgentId } : {}),
     }));
 }
@@ -1877,6 +1892,18 @@ async function dayInput(day: string, tz: string, now: number, withBilled: boolea
   const from = dayRange(addDays(day, -1), tz).start;
   const [approvalList, issueList] = await Promise.all([readApprovals(now), readIssues(from, now)]);
   for (const i of issueList) rememberIssue(i);
+  // A conversa de origem de cada tarefa criada por agente no período: a lista de tarefas não traz as conversas, e a que
+  // a tela ainda não conhece é lida uma vez (a conversa é aberta na empresa; só responder nela é de quem conversa).
+  const origins = new Set<string>();
+  for (const i of issueList) {
+    const origin = chatOrigin(i);
+    if (origin && ms(i.createdAt, 0) >= from && ms(i.createdAt, 0) < end && needIssue(origin)) origins.add(origin);
+  }
+  await Promise.all([...origins].slice(0, 20).map(async (id) => {
+    issueTried.add(id);
+    const o = await soft(pc<PcIssue>(`/api/issues/${encodeURIComponent(id)}`));
+    if (o?.id) rememberIssue(o);
+  }));
   const touching = issueList.filter((i) => ms(i.createdAt, 0) < end && ms(i.updatedAt, 0) >= from);
   await readCards([...touching, ...openIssues, ...myChats.values()], now);
   const input: HistoryInput = {

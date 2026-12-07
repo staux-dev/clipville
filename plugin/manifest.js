@@ -12,6 +12,7 @@
 // Versão 0.8.0 (etapa 6): o painel "Meu dia" e a linha do tempo, montados na tela a partir do histórico do Paperclip
 // lido com o login de quem abre. Nada é guardado; o processo de fundo e as permissões não mudam.
 // Versão 0.8.1: a primeira publicada no GitHub. A tela é a da 0.8.0; muda a descrição, agora em inglês.
+// Versão 0.8.2: no "Meu dia", o pedido feito numa conversa também conta em "Pedidos". As permissões não mudam.
 //
 // Cuidado ao mudar as permissões (capabilities): o Paperclip 2026.1117.0 recusa atualizar uma extensão que pede
 // permissão nova, e a tentativa ainda a desliga. O caminho é desinstalar sem apagar os dados e instalar de novo
@@ -19,7 +20,7 @@
 export default {
   id: "clipville",
   apiVersion: 1,
-  version: "0.8.1",
+  version: "0.8.2",
   displayName: "Clipville",
   description:
     "Your agents' office in pixel art: who is working, on what, and who is waiting for you. Built on the Habblaud office view (MIT, Márcio Junior), wired to Paperclip data. By Staux.",

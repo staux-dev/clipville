@@ -43,7 +43,7 @@ export function dayTiles(stats: DayStats, x: ClipvilleDayExtras, working: string
       label: tr('Pedidos'),
       value: formatInt(c.prompts),
       sub: `${formatInt(done)} ${done === 1 ? tr('tarefa concluída') : tr('tarefas concluídas')}`,
-      title: tr('Tarefas que uma pessoa criou no dia. As que um agente cria para outro não contam.'),
+      title: tr('Tarefas que uma pessoa pediu no dia, criando a tarefa ou numa conversa. As etapas que um agente cria para o time não contam.'),
     },
     {
       label: 'Tokens',

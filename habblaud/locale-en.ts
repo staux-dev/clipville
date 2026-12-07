@@ -782,8 +782,8 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   // trocados em texts.ts, os erros da ponte e a reprodução no painel do agente.
   Rodadas: 'Runs',
   '{0} com erro': '{0} failed',
-  'Tarefas que uma pessoa criou no dia. As que um agente cria para outro não contam.':
-    'Tasks a person created on this day. Tasks an agent creates for another agent do not count.',
+  'Tarefas que uma pessoa pediu no dia, criando a tarefa ou numa conversa. As etapas que um agente cria para o time não contam.':
+    'Tasks a person asked for on this day, by creating the task or in a chat. Steps an agent creates for the team do not count.',
   '{0} entrada nova · {1} relida · {2} saída': '{0} new input · {1} cache read · {2} output',
   'Seu login não lê os custos no Paperclip': "Your login can't read costs in Paperclip",
   '{0} pela tabela da API': '{0} at API prices',

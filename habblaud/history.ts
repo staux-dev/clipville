@@ -65,7 +65,7 @@ export interface HTask {
   id: string;
   createdAt: number;
   completedAt?: number;
-  /** Criada por uma pessoa, e não por um agente. */
+  /** Pedido de uma pessoa: criada por ela, ou criada por um agente a partir de uma conversa com ela (desde a 0.8.2). */
   byPerson: boolean;
   assigneeAgentId?: string;
 }
