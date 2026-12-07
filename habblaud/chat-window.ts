@@ -10,7 +10,7 @@ import { formatClock } from '../ui/format';
 import { ICONS } from '../ui/icons';
 import { Movable } from '../ui/movable';
 import { focusPermission } from '../ui/permission';
-import { clipvilleChatLoad, clipvilleChatRead, clipvilleChatReset, clipvilleChatSend, clipvilleClosedTasks, clipvilleComment, clipvilleDropUpload, clipvilleOrder, clipvilleState, clipvilleTaskLoad, refWithParent, type ClipvilleClosedTask, type ClipvilleTask } from './adapter';
+import { clipvilleChatLoad, clipvilleChatRead, clipvilleChatReset, clipvilleChatSend, clipvilleClosedTasks, clipvilleComment, clipvilleDropUpload, clipvilleOrder, clipvilleState, clipvilleTaskLoad, clipvilleTaskSeen, refWithParent, type ClipvilleClosedTask, type ClipvilleTask } from './adapter';
 import { CHAT_TEXT_MAX, FILE_ACCEPT, FILE_BYTES_MAX, FILES_MAX, fileType, sizeLabel, taskTitle, waitingSince, type ChatMessage, type OutgoingFile } from './chat-model';
 import { markdown } from './md-lite';
 import { isOwnPage } from './paperclip-link';
@@ -254,6 +254,9 @@ export class ClipvilleChatWindow {
 
   get openAgentId(): string { return this.agentId; }
 
+  /** O que a janela mostra: 'chat' (também na "Tarefa nova") ou o id da tarefa à vista; '' com a janela fechada. */
+  get openDest(): string { return this.agentId ? this.target() : ''; }
+
   /**
    * Há texto escrito, arquivo escolhido ou envio em andamento em alguma conversa, aberta ou não (0.6.0): recarregar a
    * página agora perderia isso, então a tela só avisa que o escritório foi reorganizado, sem recarregar sozinha.
@@ -303,8 +306,15 @@ export class ClipvilleChatWindow {
 
   /** A conversa só conta como aberta (para o aviso "respondeu" não aparecer e para marcar como lida) quando está à vista. */
   private clipOpen(open: boolean): void {
-    clipvilleState.setOpenChat(open && this.target() === CHAT ? this.agentId : '');
+    this.syncOpen(open);
     this.el.hidden = !open;
+  }
+
+  /** Diz à ponte o que está à vista: a conversa ou a tarefa (0.8.3: a tarefa à vista sai do contador "respostas novas"). */
+  private syncOpen(open = !!this.agentId): void {
+    const target = this.target();
+    clipvilleState.setOpenChat(open && target === CHAT ? this.agentId : '');
+    clipvilleState.setOpenTask(open && target !== CHAT ? target : '');
   }
 
   private button(text: string, click: () => void): HTMLButtonElement {
@@ -387,7 +397,7 @@ export class ClipvilleChatWindow {
     if (this.isTask(dest)) this.seedTask(dest);
     this.text.value = this.draft()?.text ?? '';
     if (this.target() !== before) {
-      clipvilleState.setOpenChat(this.target() === CHAT ? this.agentId : '');
+      this.syncOpen();
       this.drawMessages();
       void this.load();
     }
@@ -746,6 +756,9 @@ export class ClipvilleChatWindow {
           if (this.target() === target) this.drawMessages();
         }
         t.cursor = cursor ?? t.cursor;
+        // A resposta está na tela: conta como lida (0.8.3; a ponte só grava se a tarefa estava no contador).
+        const latest = t.messages.at(-1);
+        if (latest && !document.hidden && this.target() === target) void clipvilleTaskSeen(target, latest.createdAt);
       } else t.error = result.text;
     }
     this.reading = false;

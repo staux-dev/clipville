@@ -16,6 +16,14 @@ export interface OfficeAccount {
   color?: string;
 }
 
+/** O nome de uma pessoa no Clipville (desde a 0.9.0). */
+export interface OfficePerson {
+  /** O código da pessoa no Paperclip. */
+  match: string;
+  /** De 1 a 24 letras. */
+  name: string;
+}
+
 /** A configuração do escritório, versão 1. */
 export interface OfficeConfig {
   version: 1;
@@ -25,6 +33,7 @@ export interface OfficeConfig {
   hideProcessAgents?: boolean;
   titles?: Record<string, string>;
   accounts?: OfficeAccount[];
+  people?: OfficePerson[];
   orders?: { to?: string[] | 'any'; byUser?: Record<string, string> };
   publish?: { action: string; url: string };
   looks?: Record<string, 'f' | 'm'>;
@@ -53,6 +62,8 @@ export const LIMITS: Readonly<{
   match: number;
   accountName: number;
   short: number;
+  people: number;
+  personName: number;
   ordersTo: number;
   byUser: number;
   userKey: number;

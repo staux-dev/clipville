@@ -310,6 +310,96 @@ test('voltar ao padrão, voltar à anterior e salvar a configuração não mexem
   assert.equal((await t.act('save-config', { config: { version: 1, rooms: [] }, baseRev: 4 })).ok, true);
 });
 
+// ---------------------------------------------------------------- quem está no Clipville (0.9.0)
+
+const T0 = Date.parse('2026-12-07T14:00:00.000Z');
+/** Conta os pedidos à lista de membros e deixa tirar alguém da empresa no meio do teste. */
+function watchMembers(t) {
+  const original = t.ctx.access.members.list;
+  const w = { calls: 0, gone: new Set() };
+  t.ctx.access.members.list = async (q) => {
+    w.calls++;
+    return (await original(q)).filter((m) => !w.gone.has(m.principalId));
+  };
+  return w;
+}
+
+test('presença: cada pessoa vê as outras, por ordem de chegada, com a aba à vista ou escondida; nada é gravado', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const t = await setup();
+  const a = await t.act('presence', { visible: true });
+  assert.deepEqual(a, { ok: true, people: [{ userId: DONO, visible: true, since: '2026-12-07T14:00:00.000Z' }] });
+  tc.mock.timers.tick(5_000);
+  const b = await t.act('presence', { visible: false }, t.as('user', ADMIN));
+  assert.deepEqual(b.people, [
+    { userId: DONO, visible: true, since: '2026-12-07T14:00:00.000Z' },
+    { userId: ADMIN, visible: false, since: '2026-12-07T14:00:05.000Z' },
+  ]);
+  // O aviso seguinte não muda o "desde quando" e troca só a visibilidade.
+  tc.mock.timers.tick(30_000);
+  const c = await t.act('presence', { visible: false });
+  assert.deepEqual(c.people.map((p) => [p.userId, p.visible, p.since]), [
+    [DONO, false, '2026-12-07T14:00:00.000Z'],
+    [ADMIN, false, '2026-12-07T14:00:05.000Z'],
+  ]);
+  // Qualquer membro ativo aparece, de qualquer papel.
+  assert.equal((await t.act('presence', { visible: true }, t.as('user', VISITA))).people.length, 3);
+  assert.equal(t.state.size, 0, 'a presença não grava nada');
+});
+
+test('presença: quem não avisa há mais de 90 segundos sai da lista; quem volta depois começa de novo', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const t = await setup();
+  await t.act('presence', { visible: true }, t.as('user', ADMIN));
+  tc.mock.timers.tick(90_000);
+  assert.equal((await t.act('presence', { visible: true })).people.length, 2, 'com 90 segundos ainda aparece');
+  tc.mock.timers.tick(1_000);
+  assert.deepEqual((await t.act('presence', { visible: true })).people.map((p) => p.userId), [DONO]);
+  const back = await t.act('presence', { visible: true }, t.as('user', ADMIN));
+  assert.deepEqual(back.people.at(-1), { userId: ADMIN, visible: true, since: new Date(T0 + 91_000).toISOString() });
+});
+
+test('presença: agente, sistema, pessoa sem código, quem saiu, quem não é membro e outra empresa são recusados', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const t = await setup();
+  for (const ctx of [t.as('agent', null), t.as('system', null), t.as('user', null), t.as('user', 'saiu'), t.as('user', 'estranho-0001'), t.as('user', DONO, OTHER)]) {
+    assert.deepEqual(await t.act('presence', { visible: true }, ctx), { ok: false, code: 'forbidden' });
+  }
+  // Empresa que a pessoa não integra: a lista de membros não a tem.
+  assert.deepEqual(await t.act('presence', { visible: true, companyId: OTHER }, t.as('user', DONO, OTHER)), { ok: false, code: 'forbidden' });
+  // Nenhum recusado entrou na lista.
+  assert.deepEqual((await t.act('presence', { visible: true })).people.map((p) => p.userId), [DONO]);
+});
+
+test('presença: do pedido só vale "aba à vista"; o resto é ignorado e o que não for true conta como escondida', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const t = await setup();
+  const r = await t.act('presence', { visible: true, userId: ADMIN, since: 0, at: 0, people: [{ userId: VISITA }] });
+  assert.deepEqual(r.people, [{ userId: DONO, visible: true, since: '2026-12-07T14:00:00.000Z' }]);
+  for (const visible of ['sim', 1, undefined, null]) {
+    assert.equal((await t.act('presence', { visible })).people[0].visible, false);
+  }
+});
+
+test('presença: a lista de membros é lida no máximo uma vez por minuto; quem sai da empresa some da lista', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const t = await setup();
+  const w = watchMembers(t);
+  await t.act('presence', { visible: true });
+  await t.act('presence', { visible: true }, t.as('user', ADMIN));
+  tc.mock.timers.tick(59_000);
+  await t.act('presence', { visible: true });
+  assert.equal(w.calls, 1);
+  // As gravações continuam conferindo o papel a cada pedido (não usam a lista guardada).
+  await t.act('can-edit', {});
+  assert.equal(w.calls, 2);
+  w.gone.add(ADMIN);
+  tc.mock.timers.tick(1_000);
+  assert.deepEqual((await t.act('presence', { visible: true })).people.map((p) => p.userId), [DONO]);
+  assert.equal(w.calls, 3);
+  assert.deepEqual(await t.act('presence', { visible: true }, t.as('user', ADMIN)), { ok: false, code: 'forbidden' });
+});
+
 test('código "__proto__" não troca o protótipo do mapa guardado', async () => {
   const t = await setup();
   const r = await t.act('save-character', { agentId: '__proto__', character: { look: 'f' } });

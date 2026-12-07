@@ -122,13 +122,15 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   'Ficam só no arquivo, sem botão nesta janela: quem recebe tarefa nova pela janela de conversa (orders), a regra de publicar do cartão de aprovação (publish), o sorteio feminino ou masculino de quem ainda não tem boneco salvo (looks) e o botão Novo agente (createAgent). Para mudar: Exportar, editar o arquivo e Importar.':
     'Only in the file, with no button in this window: who receives new tasks from the chat window (orders), the publish rule of the approval card (publish), the feminine or masculine randomizing for agents without a saved character (looks) and the New agent button (createAgent). To change them: Export, edit the file and Import.',
   'Arquivo importado (falta salvar):': 'Imported file (not saved yet):',
-  '{0}, {1}, {2}, regra de publicar: {3}.': '{0}, {1}, {2}, publish rule: {3}.',
+  '{0}, {1}, {2}, {3}, regra de publicar: {4}.': '{0}, {1}, {2}, {3}, publish rule: {4}.',
   '{0} sala': '{0} room',
   '{0} salas': '{0} rooms',
   '{0} agente com sala': '{0} agent with a room',
   '{0} agentes com sala': '{0} agents with a room',
   '{0} conta': '{0} account',
   '{0} contas': '{0} accounts',
+  '{0} pessoa com nome': '{0} person with a name',
+  '{0} pessoas com nome': '{0} people with a name',
   muda: 'changes',
   'não muda': 'unchanged',
   'Atenção: a regra de publicar muda. O cartão de aprovação passa a mostrar o endereço {0}.': 'Attention: the publish rule changes. The approval card will show the address {0}.',
@@ -187,10 +189,10 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
 
   // Ajuda
   'Configurar o escritório': 'Configuring the office',
-  'Na engrenagem (Configurações), o botão "Configurar escritório…" abre a janela com as abas Salas, Agentes, Contas de IA e Avançado. Nada muda no escritório até você clicar em Salvar.':
-    'In the gear (Settings), the "Configure office…" button opens the window with the Rooms, Agents, AI accounts and Advanced tabs. Nothing changes in the office until you click Save.',
-  'Em Salas você cria, renomeia, apaga e muda a ordem das salas. Em Agentes escolhe a sala de cada agente, o cargo que aparece e quem fica escondido. Em Contas de IA dá nome, letra e cor ao selo de cada conta.':
-    "In Rooms you create, rename, delete and reorder rooms. In Agents you choose each agent's room, the title shown and who stays hidden. In AI accounts you give each account's badge a name, letter and color.",
+  'Na engrenagem (Configurações), o botão "Configurar escritório…" abre a janela com as abas Salas, Agentes, Contas de IA, Pessoas e Avançado. Nada muda no escritório até você clicar em Salvar.':
+    'In the gear (Settings), the "Configure office…" button opens the window with the Rooms, Agents, AI accounts, People and Advanced tabs. Nothing changes in the office until you click Save.',
+  'Em Salas você cria, renomeia, apaga e muda a ordem das salas. Em Agentes escolhe a sala de cada agente, o cargo que aparece e quem fica escondido. Em Contas de IA dá nome, letra e cor ao selo de cada conta. Em Pessoas escolhe o nome de cada pessoa na fileira de rostos.':
+    "In Rooms you create, rename, delete and reorder rooms. In Agents you choose each agent's room, the title shown and who stays hidden. In AI accounts you give each account's badge a name, letter and color. In People you choose each person's name in the row of faces.",
   'Só o dono e os administradores da empresa no Paperclip mudam o escritório. Quem tem outro papel abre a janela só para ler.':
     "Only the company's owner and admins in Paperclip can change the office. Anyone with another role opens the window read-only.",
   'A configuração fica guardada no Paperclip e vale para todas as pessoas da empresa. Atualizar o Clipville não mexe nela. Em Avançado dá para exportar uma cópia, importar, voltar à configuração anterior e voltar ao padrão.':
@@ -401,6 +403,7 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   'Foi pausado no Paperclip': 'Was paused in Paperclip',
   'Voltou da pausa': 'Resumed',
   '{0} respondeu': '{0} replied',
+  '{0} respondeu na {1}': '{0} replied on {1}',
   '{0}: a última rodada deu erro': '{0}: the last run failed',
   '{0} precisa de você: {1}': '{0} needs you: {1}',
   '{0} terminou a rodada': '{0} finished the run',
@@ -648,6 +651,9 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   '{0} agentes com erro na última rodada. Clique para ir até cada um.': '{0} agents failed on their last run. Click to go to each one.',
   '1 resposta nova numa conversa. Clique para abrir.': '1 new reply in a chat. Click to open it.',
   '{0} respostas novas nas conversas. Clique para abrir.': '{0} new replies in the chats. Click to open them.',
+  '1 resposta nova numa tarefa que você pediu. Clique para abrir.': '1 new reply on a task you requested. Click to open it.',
+  '{0} respostas novas nas tarefas que você pediu. Clique para abrir uma de cada vez.': '{0} new replies on tasks you requested. Click to open them one at a time.',
+  '{0} respostas novas nas conversas e nas tarefas que você pediu. Clique para abrir uma de cada vez.': '{0} new replies in the chats and on tasks you requested. Click to open them one at a time.',
   'Nenhum coordenador está disponível neste escritório.': 'No coordinator is available in this office.',
   'Selecione um agente para conversar.': 'Select an agent to chat with.',
   'Ninguém espera a sua decisão agora.': 'Nobody is waiting for your decision right now.',
@@ -692,6 +698,8 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   'Pedido que o Clipville ainda não sabe mostrar (sugestão de tarefas, lista de caixas, confirmação de um documento) fica com o link "Abrir no Paperclip para responder".':
     'Requests Clipville can\'t show yet (task suggestions, checkbox lists, document confirmations) get the "Open in Paperclip to answer" link.',
   'O botão Paperclip, no canto de cima, volta para a página de onde você veio.': 'The Paperclip button, at the top, goes back to the page you came from.',
+  'A fileira de rostos, ao lado do botão Paperclip, mostra quem está com o Clipville aberto agora, você primeiro. Rosto acinzentado: o Clipville está aberto numa aba escondida. Quem fecha o Clipville sai da fileira em até 2 minutos. Quem está só na tela do Paperclip não aparece.':
+    "The row of faces, next to the Paperclip button, shows who has Clipville open right now, you first. A grayed-out face: Clipville is open in a hidden tab. Whoever closes Clipville leaves the row within 2 minutes. Someone who is only on Paperclip's screen doesn't show up.",
   'Conversar e pedir trabalho': 'Chatting and asking for work',
   'Quer saber alguma coisa? Use Conversa. Quer pedir um trabalho? Use Nova tarefa para falar com o coordenador.':
     'Want to know something? Use Chat. Want to ask for work? Use New task to talk to the coordinator.',
@@ -701,8 +709,8 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
     "While the agent works on the chat or task the window shows, three dots move below the last message, where the answer will appear. To look at a task that has already ended, pick it in Closed tasks, next to New task: the list has the agent's 5 most recent ones.",
   'Para mandar arquivos, use Anexar, arraste os arquivos para a janela ou cole uma imagem na caixa de texto. Vão até 10 arquivos de até 10 MB por envio (PDF, imagem, áudio, vídeo, texto, planilha, documento e ZIP). O agente recebe os arquivos na mesma rodada.':
     'To send files, use Attach, drag the files into the window or paste an image into the text box. Each send takes up to 10 files of up to 10 MB each (PDF, image, audio, video, text, spreadsheet, document and ZIP). The agent gets the files in the same run.',
-  'Cada mensagem em Conversa pede uma rodada do agente e usa a cota da conta dele. A bolinha no botão Conversar e o contador "respostas novas", na barra de cima, mostram as respostas que você ainda não leu; clicar no contador abre a conversa. Nova conversa começa outro assunto e mantém o histórico na tela.':
-    'Each message in Chat asks for one of the agent\'s runs and uses its account\'s quota. The dot on the Chat button and the "new replies" counter, in the top bar, show the replies you haven\'t read yet; clicking the counter opens the chat. New chat starts another topic and keeps the history on screen.',
+  'Cada mensagem em Conversa pede uma rodada do agente e usa a cota da conta dele. A bolinha no botão Conversar e o contador "respostas novas", na barra de cima, mostram as respostas que você ainda não leu; clicar no contador abre a conversa. O contador conta também a resposta numa tarefa que você pediu (pelo Tarefa nova ou no Paperclip), e aí o clique abre a tarefa. Nova conversa começa outro assunto e mantém o histórico na tela.':
+    'Each message in Chat asks for one of the agent\'s runs and uses its account\'s quota. The dot on the Chat button and the "new replies" counter, in the top bar, show the replies you haven\'t read yet; clicking the counter opens the chat. The counter also counts a reply on a task you requested (through New task or in Paperclip), and then the click opens the task. New chat starts another topic and keeps the history on screen.',
   'A conversa aparece no seu chat. No Paperclip, quem tem acesso à tarefa da conversa pode ver o histórico pelo link dela. Use outro canal para informações privadas.':
     "The conversation shows up in your Paperclip chat. In Paperclip, anyone with access to the chat's task can see the history through its link. Use another channel for private information.",
   'A aprovação de uma publicação é feita no cartão de aprovação, depois de abrir a página do pedido.':
@@ -714,8 +722,8 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
     'In the agent\'s panel, tokens come in three periods (today, 7 days and all time) and three columns: "New input" is text read for the first time, "Cache read" is what came back from the cache (almost always the largest and cheapest part) and "Output" is what the model wrote.',
   '"Pela tabela da API" é quanto as rodadas custariam sem assinatura. "Cobrado de verdade" é só o que passou por chave de API.':
     '"At API prices" is what the runs would cost without a subscription. "Actually charged" is only what went through an API key.',
-  'O uso do plano (a janela de 5 horas e a da semana) não aparece: a Anthropic não entrega esse número ao Paperclip.':
-    "Plan usage (the 5-hour window and the weekly one) isn't shown: Anthropic doesn't give that number to Paperclip.",
+  'O cartão de cada conta de assinatura do Claude, na barra de cima, mostra o uso do plano: a janela de 5 horas e a da semana, com quando cada uma renova. O número é o que a Anthropic informou na última rodada de um agente nessa conta, e é da conta inteira (inclui o que ela usou fora do escritório). Ele muda quando um agente roda; passe o mouse para ver de qual rodada ele veio.':
+    "The card for each Claude subscription account, in the top bar, shows plan usage: the 5-hour window and the weekly one, with when each one resets. The number is what Anthropic reported on an agent's last run on that account, and it covers the whole account (including what it used outside the office). It changes when an agent runs; hover over it to see which run it came from.",
   'Quem está sem rodada se junta aos colegas. É só enfeite do mapa: não gasta token e não mexe no Paperclip. As partidas e as apostas aparecem na janela "Vida social", ao lado da atividade (em tela estreita, entram na própria lista de atividade).':
     'Agents without a run join their colleagues. It\'s just decoration on the map: it uses no tokens and doesn\'t touch Paperclip. The games and bets show up in the "Social life" window, next to the activity (on a narrow screen, they go into the activity list itself).',
   'TV no lounge, com pipoca.': 'TV in the lounge, with popcorn.',
@@ -814,4 +822,45 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   'Neste momento ele esperava uma resposta sua.': 'At this moment it was waiting for your answer.',
   'Reprodução: os pedidos e a conversa voltam quando você voltar ao vivo (L).':
     'Playback: requests and the chat come back when you go back to live (L).',
+
+  // 0.9.0: cartões de uso do plano (remendo de ui/usage.ts e adapter.ts)
+  'última rodada de um agente': "an agent's last run",
+  'Medido {0}: o número muda quando um agente roda.': 'Measured {0}: the number changes when an agent runs.',
+  'Ainda sem número: ele aparece depois da próxima rodada de um agente nesta conta.':
+    'No number yet: it shows up after the next run of an agent on this account.',
+  'Medido na última rodada de {0}, às {1}.': "Measured on {0}'s last run, at {1}.",
+  'Medido na última rodada de {0}, em {1}.': "Measured on {0}'s last run, on {1}.",
+  'um agente': 'an agent',
+  'O número é da conta inteira: inclui o que ela usou fora do escritório, como o Claude Code no computador e o claude.ai.':
+    'The number covers the whole account: it includes what it used outside the office, like Claude Code on a computer and claude.ai.',
+
+  // 0.9.0: quem está no Clipville (ui.ts)
+  Pessoa: 'Person',
+  'Quem está com o Clipville aberto': 'Who has Clipville open',
+  'Você ({0})': 'You ({0})',
+  '{0}: Clipville aberto desde {1}': '{0}: Clipville open since {1}',
+  '{0}: Clipville aberto numa aba escondida': '{0}: Clipville open in a hidden tab',
+  'Também com o Clipville aberto: {0}': 'Also with Clipville open: {0}',
+
+  // 0.9.0: aba "Pessoas" da janela "Configurar escritório"
+  Pessoas: 'People',
+  'A fileira de rostos da barra de cima mostra quem está com o Clipville aberto. Aqui você escolhe o nome que aparece embaixo do rosto de cada pessoa. Em branco, aparece o primeiro nome da conta do Paperclip.':
+    "The row of faces in the top bar shows who has Clipville open. Here you choose the name shown under each person's face. Left blank, the first name of their Paperclip account is shown.",
+  'A lista de pessoas da empresa ainda não chegou do Paperclip. Feche a janela e abra de novo daqui a pouco.':
+    "The company's list of people hasn't arrived from Paperclip yet. Close the window and open it again in a moment.",
+  '(sem nome no Paperclip)': '(no name in Paperclip)',
+  dono: 'owner',
+  administrador: 'admin',
+  membro: 'member',
+  você: 'you',
+  'Nome no Clipville': 'Name in Clipville',
+  'Nome no Clipville de {0}': 'Name in Clipville for {0}',
+
+  // 0.9.0: erros do formato da configuração (office-format.js)
+  'A lista de pessoas está num formato que o Clipville não entende.': "The list of people is in a format Clipville doesn't understand.",
+  'São {0} pessoas; o limite é {1}.': 'There are {0} people; the limit is {1}.',
+  'A pessoa {0} está num formato que o Clipville não entende.': "Person {0} is in a format Clipville doesn't understand.",
+  'A pessoa {0} precisa dizer o código dela no Paperclip (match), com até {1} letras.':
+    'Person {0} needs their Paperclip ID (match), with up to {1} characters.',
+  'O nome da pessoa {0} precisa ter até {1} letras.': "Person {0}'s name needs to have up to {1} characters.",
 };

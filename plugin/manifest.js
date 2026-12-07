@@ -13,6 +13,12 @@
 // lido com o login de quem abre. Nada é guardado; o processo de fundo e as permissões não mudam.
 // Versão 0.8.1: a primeira publicada no GitHub. A tela é a da 0.8.0; muda a descrição, agora em inglês.
 // Versão 0.8.2: no "Meu dia", o pedido feito numa conversa também conta em "Pedidos". As permissões não mudam.
+// Versão 0.8.3: o contador "respostas novas" conta também a resposta numa tarefa que a pessoa pediu. As permissões não
+// mudam.
+// Versão 0.9.0: o cartão de uso do plano de cada conta de assinatura do Claude, lido pela tela no registro da rodada
+// mais recente, e a fileira de rostos de quem está com o Clipville aberto. O processo de fundo ganha a ação "presence"
+// (guarda só na memória quem avisou nos últimos 90 segundos e confere na lista de membros que é uma pessoa da empresa).
+// As permissões não mudam.
 //
 // Cuidado ao mudar as permissões (capabilities): o Paperclip 2026.1117.0 recusa atualizar uma extensão que pede
 // permissão nova, e a tentativa ainda a desliga. O caminho é desinstalar sem apagar os dados e instalar de novo
@@ -20,7 +26,7 @@
 export default {
   id: "clipville",
   apiVersion: 1,
-  version: "0.8.2",
+  version: "0.9.0",
   displayName: "Clipville",
   description:
     "Your agents' office in pixel art: who is working, on what, and who is waiting for you. Built on the Habblaud office view (MIT, Márcio Junior), wired to Paperclip data. By Staux.",

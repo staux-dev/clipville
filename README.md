@@ -18,8 +18,13 @@ By [>_ staux](https://staux.dev).
   open in a sandboxed window, and "Approve" stays locked until you open them.
 - **Chat and hand out work.** Talk to any agent, create a task for your coordinator, comment on open tasks, attach
   files (or paste a screenshot) and follow the task in the same window, with a typing indicator while the agent runs.
-- **Configure the office from the screen.** Rooms, who sits where, the name and colour of each AI account. Only the
-  company owner and admins can change it. Rename rooms right on the map.
+- **Plan usage in the top bar.** One card per Claude subscription account, with the 5-hour and weekly windows and when
+  each one resets. The numbers are the ones Claude Code writes in the run log, taken from the latest run of an agent on
+  that account, and they cover the whole account.
+- **Who is in the office.** A row of faces next to the Paperclip button shows who has Clipville open right now, you
+  first. A greyed-out face means that person's Clipville tab is hidden.
+- **Configure the office from the screen.** Rooms, who sits where, the name and colour of each AI account, and the
+  name shown under each person's face. Only the company owner and admins can change it. Rename rooms right on the map.
 - **Characters.** Each agent gets a character built in Habblaud's editor (plus a wizard hat, helmet, hood, crown and
   long beard). Saved per company.
 - **"My day" and the timelapse.** Where the office's time went: work, time spent waiting for a person, runs and
@@ -35,6 +40,12 @@ By [>_ staux](https://staux.dev).
   goes out with that same session, so Paperclip's own permissions apply.
 - The plugin worker stores only two things, in the plugin state, per company: the office configuration and the
   characters. It accepts writes only from a person who is `owner` or `admin` of the company, never from an agent.
+- Who has Clipville open lives only in the worker's memory. Each open screen checks in every 30 seconds; someone who
+  has not checked in for 90 seconds drops out, so a closed tab leaves the row within 2 minutes. Only active members of
+  the company are accepted, and nothing is written.
+- Plan usage is read in the browser, with the viewer's session, from the run log (the same route Paperclip's own run
+  page uses). Clipville reads at most the first and the last 64 KB of the log, keeps only the usage notice and drops
+  the rest right away.
 - No API key is stored anywhere in the plugin.
 - "My day" and the timelapse are rebuilt in the browser from Paperclip's run history (the last 1,000 runs, up to 30
   days). Nothing is recorded.
@@ -93,8 +104,15 @@ Open it from the **Clipville** button in Paperclip's top bar, or at `/<COMPANY-P
 - Paperclip's plugin bridge also accepts agent API keys. Clipville's worker refuses agents, but if your agents can
   reach the Paperclip API, consider blocking non-GET requests to `/api/plugins` for them, as any other plugin you
   install may not.
-- Some Habblaud features do not apply here and are hidden: plan usage, Claude Code session history, deliveries,
-  subagent counter, terminal and demo mode.
+- A plan usage card has numbers only after an agent on that account has run, and it changes when an agent runs. API
+  key accounts have no 5-hour or weekly window, so they get no card. Codex accounts are not supported yet.
+- Someone who only has Paperclip open, and not Clipville, does not show up in the row of faces: Paperclip does not
+  track who is online.
+- A person's face is drawn from their user id. To give someone a specific face, store a character under the key
+  `user:<user id>` (it goes through Export and Import with the agents' characters). There is no face editor for people
+  yet.
+- Some Habblaud features do not apply here and are hidden: Claude Code session history, deliveries, subagent counter,
+  terminal and demo mode.
 - Code comments are in Brazilian Portuguese.
 
 ## Credits and license

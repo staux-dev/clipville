@@ -1,7 +1,8 @@
 // Processo de fundo da extensão Clipville. Desde a versão 0.6.0 (etapa 5) ele guarda a configuração do escritório
 // (salas, quem fica em cada uma, nomes das contas de IA) no próprio Paperclip, separada por empresa, e é quem decide
 // se um pedido de gravação passa. Desde a 0.7.0 (etapa 4) guarda também o boneco de cada agente, numa gaveta própria
-// ao lado da configuração. O resto da tela continua lendo o Paperclip pelo navegador de quem abre a página.
+// ao lado da configuração. Desde a 0.9.0 sabe também quem está com o Clipville aberto (a presença), só na memória.
+// O resto da tela continua lendo o Paperclip pelo navegador de quem abre a página.
 // O build empacota o SDK do Paperclip e os formatos (../habblaud/office-format.js e character-format.js) junto
 // (worker.js).
 //
@@ -227,7 +228,54 @@ const plugin = definePlugin({
       }),
     );
 
-    ctx.logger.info("Clipville 0.8.0 pronto: guarda a configuração do escritório e os bonecos dos agentes; a tela lê o Paperclip pelo navegador de quem abre a página.");
+    // ---------------------------------------------------------------- quem está no Clipville (0.9.0)
+    // Cada tela aberta avisa "estou aqui" a cada 30 segundos e na hora em que a aba muda de visibilidade; a resposta é
+    // quem mais está com o Clipville aberto na mesma empresa. Tudo só na memória deste processo: nada vai para o banco
+    // nem para arquivo, e depois de um reinício a lista se refaz no próximo aviso de cada tela. Quem é a pessoa e a
+    // empresa vêm do Paperclip (person()); do pedido, só se aceita "aba à vista ou não". Se a mesma pessoa abrir o
+    // Clipville em duas abas, vale o último aviso.
+    const PRESENCE_TTL_MS = 90_000;
+    const MEMBERS_TTL_MS = 60_000;
+    /** Por empresa: código da pessoa -> { at, since, visible } (horas em ms). */
+    const presence = new Map();
+    /**
+     * Os membros ativos de cada empresa, guardados por 60 segundos só para a presença (dois avisos por minuto por tela).
+     * As gravações continuam conferindo o papel na lista do Paperclip a cada pedido.
+     */
+    const activeMembers = new Map();
+
+    async function membersOf(companyId, now) {
+      const hit = activeMembers.get(companyId);
+      if (hit && now - hit.at < MEMBERS_TTL_MS) return hit.ids;
+      const members = await ctx.access.members.list({ companyId });
+      const ids = new Set(
+        (Array.isArray(members) ? members : [])
+          .filter((x) => x?.principalType === "user" && x.status === "active" && typeof x.principalId === "string")
+          .map((x) => x.principalId),
+      );
+      activeMembers.set(companyId, { at: now, ids });
+      return ids;
+    }
+
+    ctx.actions.register("presence", async (params, context) => {
+      const who = person(params, context);
+      if (!who.ok) return who;
+      const now = Date.now();
+      const members = await membersOf(who.companyId, now);
+      if (!members.has(who.userId)) return { ok: false, code: "forbidden" };
+      let company = presence.get(who.companyId);
+      if (!company) presence.set(who.companyId, (company = new Map()));
+      for (const [userId, p] of company) if (now - p.at > PRESENCE_TTL_MS || !members.has(userId)) company.delete(userId);
+      const mine = company.get(who.userId);
+      company.set(who.userId, { at: now, since: mine?.since ?? now, visible: params?.visible === true });
+      // Por ordem de chegada; sem a hora do último aviso, que a tela não precisa.
+      const people = [...company]
+        .sort((a, b) => a[1].since - b[1].since)
+        .map(([userId, p]) => ({ userId, visible: p.visible, since: new Date(p.since).toISOString() }));
+      return { ok: true, people };
+    });
+
+    ctx.logger.info("Clipville 0.9.0 pronto: guarda a configuração do escritório e os bonecos, e sabe quem está com o Clipville aberto; a tela lê o Paperclip pelo navegador de quem abre a página.");
   },
 });
 

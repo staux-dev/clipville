@@ -52,6 +52,8 @@ const ANSWER: string[] = [
   'Agente pausado não recebe resposta: o cartão fica travado até você tirar a pausa no Paperclip, porque responder com ele pausado trava a tarefa dele.',
   'Pedido que o Clipville ainda não sabe mostrar (sugestão de tarefas, lista de caixas, confirmação de um documento) fica com o link "Abrir no Paperclip para responder".',
   'O botão Paperclip, no canto de cima, volta para a página de onde você veio.',
+  // 0.9.0
+  'A fileira de rostos, ao lado do botão Paperclip, mostra quem está com o Clipville aberto agora, você primeiro. Rosto acinzentado: o Clipville está aberto numa aba escondida. Quem fecha o Clipville sai da fileira em até 2 minutos. Quem está só na tela do Paperclip não aparece.',
 ];
 
 const CHAT: string[] = [
@@ -59,15 +61,15 @@ const CHAT: string[] = [
   'Depois de criar a tarefa, a janela passa a mostrar a tarefa: o pedido, os comentários do agente e o estado dela. Os botões com o número (como STA-17) abrem as tarefas do agente na janela, e o que você escreve ali vira comentário na tarefa. Quando a tarefa termina, a resposta final fica na tela e a caixa de texto dá lugar ao aviso.',
   'Enquanto o agente trabalha na conversa ou na tarefa que a janela mostra, três pontinhos se mexem embaixo da última mensagem, no lugar onde a resposta vai aparecer. Para rever uma tarefa que já terminou, escolha-a em Tarefas fechadas, ao lado de Tarefa nova: a lista traz as 5 mais recentes do agente.',
   'Para mandar arquivos, use Anexar, arraste os arquivos para a janela ou cole uma imagem na caixa de texto. Vão até 10 arquivos de até 10 MB por envio (PDF, imagem, áudio, vídeo, texto, planilha, documento e ZIP). O agente recebe os arquivos na mesma rodada.',
-  'Cada mensagem em Conversa pede uma rodada do agente e usa a cota da conta dele. A bolinha no botão Conversar e o contador "respostas novas", na barra de cima, mostram as respostas que você ainda não leu; clicar no contador abre a conversa. Nova conversa começa outro assunto e mantém o histórico na tela.',
+  'Cada mensagem em Conversa pede uma rodada do agente e usa a cota da conta dele. A bolinha no botão Conversar e o contador "respostas novas", na barra de cima, mostram as respostas que você ainda não leu; clicar no contador abre a conversa. O contador conta também a resposta numa tarefa que você pediu (pelo Tarefa nova ou no Paperclip), e aí o clique abre a tarefa. Nova conversa começa outro assunto e mantém o histórico na tela.',
   'A conversa aparece no seu chat. No Paperclip, quem tem acesso à tarefa da conversa pode ver o histórico pelo link dela. Use outro canal para informações privadas.',
   'A aprovação de uma publicação é feita no cartão de aprovação, depois de abrir a página do pedido.',
 ];
 
 /** Configurar o escritório (0.6.0). Os textos desta etapa passam por tr(): têm inglês em locale-en.ts. */
 const OFFICE = (): string[] => [
-  tr('Na engrenagem (Configurações), o botão "Configurar escritório…" abre a janela com as abas Salas, Agentes, Contas de IA e Avançado. Nada muda no escritório até você clicar em Salvar.'),
-  tr('Em Salas você cria, renomeia, apaga e muda a ordem das salas. Em Agentes escolhe a sala de cada agente, o cargo que aparece e quem fica escondido. Em Contas de IA dá nome, letra e cor ao selo de cada conta.'),
+  tr('Na engrenagem (Configurações), o botão "Configurar escritório…" abre a janela com as abas Salas, Agentes, Contas de IA, Pessoas e Avançado. Nada muda no escritório até você clicar em Salvar.'),
+  tr('Em Salas você cria, renomeia, apaga e muda a ordem das salas. Em Agentes escolhe a sala de cada agente, o cargo que aparece e quem fica escondido. Em Contas de IA dá nome, letra e cor ao selo de cada conta. Em Pessoas escolhe o nome de cada pessoa na fileira de rostos.'),
   tr('Só o dono e os administradores da empresa no Paperclip mudam o escritório. Quem tem outro papel abre a janela só para ler.'),
   tr('A configuração fica guardada no Paperclip e vale para todas as pessoas da empresa. Atualizar o Clipville não mexe nela. Em Avançado dá para exportar uma cópia, importar, voltar à configuração anterior e voltar ao padrão.'),
   tr('Para renomear uma sala direto no mapa, clique nela com o botão direito, ou no lápis ao lado do nome, no painel da sala.'),
@@ -88,7 +90,7 @@ const TOKENS: string[] = [
   'O quadradinho colorido ao lado do nome diz de qual conta de IA o agente gasta. Passe o mouse para ver o nome da conta.',
   'No painel do agente, os tokens vêm em três períodos (hoje, 7 dias e desde o início) e três colunas: "Entrada nova" é o texto lido pela primeira vez, "Relida" é o que voltou do cache (quase sempre a maior parte, e a mais barata) e "Saída" é o que o modelo escreveu.',
   '"Pela tabela da API" é quanto as rodadas custariam sem assinatura. "Cobrado de verdade" é só o que passou por chave de API.',
-  'O uso do plano (a janela de 5 horas e a da semana) não aparece: a Anthropic não entrega esse número ao Paperclip.',
+  'O cartão de cada conta de assinatura do Claude, na barra de cima, mostra o uso do plano: a janela de 5 horas e a da semana, com quando cada uma renova. O número é o que a Anthropic informou na última rodada de um agente nessa conta, e é da conta inteira (inclui o que ela usou fora do escritório). Ele muda quando um agente roda; passe o mouse para ver de qual rodada ele veio.',
 ];
 
 const SOCIAL: [string, string][] = [

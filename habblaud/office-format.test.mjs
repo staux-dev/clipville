@@ -14,6 +14,7 @@ const STAUX = {
   hideProcessAgents: true,
   titles: { '66666666-7777-4888-9999-aaaaaaaaaaaa': 'Coordenador' },
   accounts: [{ match: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff', name: 'Conta Max', short: 'T', color: '#f08a3c' }],
+  people: [{ match: 'pessoaA0000000000000000000000001', name: 'Ana' }],
   orders: { to: ['66666666-7777-4888-9999-aaaaaaaaaaaa'], byUser: {} },
   publish: { action: 'publicar_proposta', url: 'https://hub.staux.dev/{pasta}/propostas/{nome}' },
   looks: {},
@@ -111,6 +112,32 @@ test('contas: conexão, nome, letra e cor', () => {
   fails({ version: 1, accounts: Array.from({ length: 51 }, (_, i) => ({ match: `c${i}` })) }, /51 contas/);
   const r = cleanConfig({ version: 1, accounts: [{ match: 'c', color: '#ABCDEF', name: ' ', short: '' }, { match: 'c', name: 'repetida' }] });
   assert.deepEqual(r.config.accounts, [{ match: 'c', color: '#abcdef' }]);
+});
+
+test('pessoas: código, nome de até 24 letras, repetidos e vazios saem', () => {
+  fails({ version: 1, people: {} }, /lista de pessoas/);
+  fails({ version: 1, people: ['Ana'] }, /pessoa 1 está num formato/);
+  fails({ version: 1, people: [{ name: 'Ana' }] }, /código dela no Paperclip/);
+  fails({ version: 1, people: [{ match: '  ', name: 'Ana' }] }, /código dela no Paperclip/);
+  fails({ version: 1, people: [{ match: 'x'.repeat(121), name: 'Ana' }] }, /até 120 letras/);
+  fails({ version: 1, people: [{ match: 'u1', name: 7 }] }, /nome da pessoa 1 precisa ter até 24/);
+  fails({ version: 1, people: [{ match: 'u1', name: 'x'.repeat(25) }] }, /até 24 letras/);
+  fails({ version: 1, people: Array.from({ length: 51 }, (_, i) => ({ match: `u${i}`, name: 'N' })) }, /51 pessoas/);
+  const r = cleanConfig({
+    version: 1,
+    people: [
+      { match: ' u1 ', name: '  <b>Ana</b>\n‮ ', apelido: 'x' },
+      { match: 'u1', name: 'Repetida' },
+      { match: 'u2', name: '   ' },
+      { match: 'u3', name: 'x'.repeat(24) },
+    ],
+  });
+  assert.equal(r.ok, true);
+  // HTML fica como texto (a tela mostra como texto); controle e direção saem; nome vazio é nome nenhum.
+  assert.deepEqual(r.config.people, [{ match: 'u1', name: '<b>Ana</b>' }, { match: 'u3', name: 'x'.repeat(24) }]);
+  assert.deepEqual(r.ignored, ['people[0].apelido']);
+  // Entra na ordem do formato, depois das contas.
+  assert.deepEqual(Object.keys(cleanConfig({ orders: { to: 'any' }, people: [], accounts: [], version: 1 }).config), ['version', 'accounts', 'people', 'orders']);
 });
 
 test('regra de publicar: ação e endereço https', () => {

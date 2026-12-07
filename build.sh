@@ -39,15 +39,16 @@ git clean -fdq -e node_modules
 #     tokens, janela "Vida social"; desde a 0.6.0, o grupo "Escritório" das Configurações, o botão "Novo agente", o
 #     renomear sala e os textos em inglês; desde a 0.7.0, o editor do boneco sem o campo de nome, com "Feminino" e
 #     "Masculino" e o lápis para quem pode mudar o escritório; desde a 0.7.1, as peças novas do boneco e o tr() que passa
-#     também os textos trocados pelo dicionário; desde a 0.8.0, o painel "Meu dia" com os números do Clipville) e os
-#     caminhos de arquivos relativos, porque a tela mora em /_plugins/<id>/ui/office/ e não na raiz do site. Se o
+#     também os textos trocados pelo dicionário; desde a 0.8.0, o painel "Meu dia" com os números do Clipville; desde a
+#     0.9.0, os cartões de uso do plano com a origem "clipville", preenchidos pela ponte) e os caminhos de arquivos
+#     relativos, porque a tela mora em /_plugins/<id>/ui/office/ e não na raiz do site. Se o
 #     remendo não encaixar, a montagem para aqui.
 git apply --whitespace=nowarn "$PATCH"
 # 2b. Os arquivos próprios do Clipville
 mkdir -p client/src/clipville
 for f in adapter.ts ui.ts help.ts agent-extra.ts answer-card.ts attachment-view.ts md-lite.ts paperclip-link.ts chat-model.ts chat-window.ts \
   office-config.ts office-format.js office-format.d.ts character-format.js character-format.d.ts locale-en.ts clipville.css \
-  staux-credito.html history.ts history.test.ts day-extra.ts; do
+  staux-credito.html history.ts history.test.ts day-extra.ts usage-log.ts usage-log.test.ts; do
   cp "$SRC/habblaud/$f" "client/src/clipville/$f"
 done
 cp "$SRC/habblaud/texts.ts" shared/clipville-texts.ts
@@ -61,14 +62,15 @@ fi
 # 3. Compila a tela (Vite) e empacota o processo de fundo com o SDK do Paperclip (esbuild)
 # Antes, desde a 0.7.0: as listas de peças do boneco (character-format.js) têm de ser as mesmas do Habblaud desta
 # versão; se uma versão nova do Habblaud mudar uma lista, a montagem para aqui. Desde a 0.8.0, também os testes do
-# histórico do "Meu dia" e da linha do tempo (history.test.ts) têm de passar.
+# histórico do "Meu dia" e da linha do tempo (history.test.ts) têm de passar; desde a 0.9.0, também os da leitura do uso
+# do plano no registro da rodada (usage-log.test.ts).
 rm -rf "$OUT"; mkdir -p "$OUT/dist/ui"
 docker run --rm --user 0:0 \
   -v "$HB":/app -v "$SRC":/src:ro -v "$OUT":/out -v "$PC_MODULES":/pc:ro -w /app \
   -e NODE_PATH=/pc -e npm_config_update_notifier=false "$IMAGE" sh -ec '
     CV_HABBLAUD=/app node --test --test-reporter=dot /src/habblaud/character-format.test.mjs
     npm ci --include=dev --ignore-scripts --no-audit --no-fund --loglevel=error
-    ./node_modules/.bin/vitest run client/src/clipville/history.test.ts
+    ./node_modules/.bin/vitest run client/src/clipville/history.test.ts client/src/clipville/usage-log.test.ts
     ./node_modules/.bin/tsc --noEmit -p tsconfig.json
     ./node_modules/.bin/vite build --config vite.config.ts --base ./ --logLevel warn
     ./node_modules/.bin/esbuild /src/plugin/worker.src.js --bundle --platform=node --format=esm --target=node24 \

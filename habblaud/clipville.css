@@ -3,7 +3,6 @@
 
 /* ------------------------------------------------------------------ o que é do Habblaud e não funciona aqui
    Regra do projeto: o que não funciona, some; o que entra numa etapa futura volta quando a etapa chegar. */
-.cv-root .ui-usage, /* cartões de uso do plano: a Anthropic não entrega esse número ao Paperclip */
 .cv-root .ui-hist-btn, /* histórico de sessões do Claude Code */
 .cv-root .ui-btn-deliv, /* entregas: lista montada pelo servidor do Habblaud */
 .cv-root .ui-counter--subagents, /* o Paperclip não tem subagentes do jeito do Claude Code */
@@ -87,9 +86,107 @@
 }
 
 /* ------------------------------------------------------------------ barra de cima: voltar e contador "com erro" */
-/* Os cartões de uso empurravam os botões para a direita; sem eles, quem empurra é o próprio grupo. */
-.cv-root .ui-topbar__right {
-  margin-left: auto;
+/* Desde a 0.9.0 os cartões de uso voltaram (ui/usage.ts, preenchidos pela ponte) e são eles que empurram os botões para
+   a direita, como no Habblaud. Com os cartões numa segunda linha (has-usage-row) ou no celular, a barra cresce como a
+   do Habblaud, mais os 6 px do logo (acima). */
+@media (min-width: 601px) {
+  .ui-root.cv-root.has-usage-row {
+    --top-h: 130px;
+  }
+}
+
+@media (max-width: 600px) {
+  .ui-root.cv-root:has(.ui-usage-card) {
+    --top-h: 114px;
+  }
+}
+
+/* Quem está com o Clipville aberto (0.9.0): rosto do tamanho dos da lista de agentes, nome embaixo em letra pequena. */
+.cv-people {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+
+.cv-people[hidden] {
+  display: none;
+}
+
+.cv-people__list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cv-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 34px;
+  max-width: 64px;
+  cursor: default;
+}
+
+.cv-person__name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: 10px;
+  line-height: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-person.is-me .cv-person__name {
+  color: var(--ui-text);
+}
+
+/* Aba escondida: o rosto fica acinzentado. */
+.cv-person.is-away .cv-person__face {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+.cv-person.is-away .cv-person__name {
+  opacity: 0.6;
+}
+
+.cv-people__more {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  align-self: flex-start;
+  margin-top: 2px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: default;
+}
+
+.cv-people__more[hidden] {
+  display: none;
+}
+
+/* Tela estreita: só os rostos; o nome fica na dica. */
+@media (max-width: 1040px) {
+  .cv-person__name {
+    display: none;
+  }
+
+  .cv-person {
+    min-width: 0;
+  }
+
+  .cv-people__more {
+    align-self: center;
+    margin-top: 0;
+  }
 }
 
 .cv-back {

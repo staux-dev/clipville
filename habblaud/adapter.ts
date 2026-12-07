@@ -17,6 +17,9 @@
 // Desde a 0.8.0 (etapa 6) o "Meu dia" e a linha do tempo pedem /api/stats e /api/timeline, e as respostas saem do
 // histórico do Paperclip, só lido e montado na hora (seção "histórico", abaixo, e history.ts). Durante a reprodução da
 // linha do tempo nada escreve no Paperclip.
+// Desde a 0.9.0, o cartão de uso do plano de cada conta de assinatura do Claude (tirado do registro da rodada mais
+// recente, seção "uso do plano") e quem está com o Clipville aberto (o aviso de presença ao processo de fundo, seção
+// "quem está no Clipville").
 // Qualquer outro endereço (as imagens, o manifest das artes) segue para o fetch de verdade.
 //
 // Créditos: Habblaud (c) 2026 Márcio Junior, licença MIT. Paperclip (c) Paperclip AI, licença MIT. Clipville, by Staux.
@@ -45,6 +48,8 @@ import { tr } from '../../../shared/i18n';
 import { CHAT_LIMIT, CHAT_TEXT_MAX, FILE_BYTES_MAX, FILES_MAX, fileType, taskTitle, withFileLinks, type ChatMessage, type OutgoingFile } from './chat-model';
 import { cleanConfig, cleanText, DEFAULT_CONFIG, DEFAULT_FALLBACK, LIMITS, sameName, type OfficeConfig } from './office-format.js';
 import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, readCharacters, type StoredCharacter } from './character-format.js';
+import { lastUsage, type UsageReading } from './usage-log';
+import { formatClock, formatDateTime } from '../ui/format';
 
 // ------------------------------------------------------------------ parâmetros
 
@@ -88,7 +93,7 @@ const STATS_AGAIN_MS = 30_000;
 const RUNS_MAX = 1000;
 const FEED_FIRST = 40;
 const RECENT_MAX = 30;
-const VERSION = 'Clipville 0.8.2';
+const VERSION = 'Clipville 0.9.0';
 /** Tamanho máximo de uma resposta escrita e de uma nota (o Paperclip aceita mais; aqui é contra colar algo por engano). */
 const ANSWER_MAX = 20_000;
 const NOTE_MAX = 4_000;
@@ -140,6 +145,8 @@ interface PcRun {
   cachedInputTokens?: string | number | null;
   outputTokens?: string | number | null;
   error?: string | null;
+  /** O tamanho do registro da rodada, em bytes (só depois que ela termina; 0.9.0, para ler o fim do registro). */
+  logBytes?: string | number | null;
 }
 
 interface PcIssue {
@@ -164,6 +171,10 @@ interface PcIssue {
   /** Quando foi concluída ou cancelada (para o "Meu dia"). */
   completedAt?: string | null;
   cancelledAt?: string | null;
+  /** Só na lista "não lidas por mim" (0.8.3): quando a pessoa criou, comentou ou leu a tarefa pela última vez. */
+  myLastTouchAt?: string | null;
+  /** O comentário mais recente de outra pessoa ou de um agente. */
+  lastExternalCommentAt?: string | null;
 }
 
 interface PcChat extends PcIssue {
@@ -248,6 +259,21 @@ interface PcCost {
   costCents?: number | string | null;
 }
 
+/** Um trecho do registro de uma rodada (0.9.0): NDJSON, um pedaço da saída por linha (usage-log.ts). */
+interface PcRunLog {
+  content?: string;
+  /** Onde começa o próximo trecho, quando o registro continua depois deste. */
+  nextOffset?: number;
+}
+
+/** Uma pessoa da empresa, na lista que qualquer membro ativo pode ler (user-directory; 0.9.0). */
+interface PcDirectoryUser {
+  principalId: string;
+  status: string;
+  membershipRole?: string | null;
+  user?: { id?: string; name?: string | null } | null;
+}
+
 /**
  * A configuração do escritório (o formato está em office-format.js):
  * - rooms: as salas, na ordem do prédio, cada uma com `id` fixo (renomear não muda) e os agentes (pelo código no
@@ -259,7 +285,9 @@ interface PcCost {
  *   tela monta o nome sozinha, com o que o Paperclip informa ("Assinatura Claude de Fulano");
  * - publish: o pedido de aprovação que publica uma página (`action` é o valor do campo `acao` no pedido, e `url` o
  *   endereço em que a página vai ficar, com {pasta} e {nome}). Sem isto, nenhum pedido conta como "publicar";
- * - orders: quem recebe tarefa nova pela janela; createAgent: se o botão "Novo agente" aparece.
+ * - orders: quem recebe tarefa nova pela janela; createAgent: se o botão "Novo agente" aparece;
+ * - people: o nome de cada pessoa no Clipville (0.9.0), pelo código dela no Paperclip. Sem nome dado, vale o primeiro
+ *   nome da conta do Paperclip.
  */
 type ClipvilleConfig = OfficeConfig;
 
@@ -482,6 +510,17 @@ const issueInfo = new Map<string, { identifier: string; title: string; agentId?:
 let myChats = new Map<string, PcChat>();
 let chatOff = false;
 let openChatAgent = '';
+/**
+ * As tarefas que quem abriu a página pediu e que têm resposta que ela ainda não leu (0.8.3; ver `isTaskReply`). Vêm da
+ * lista "não lidas por mim" do Paperclip (`unreadForUserId=me`, a mesma da caixa de entrada dele), na leitura completa.
+ */
+let unreadTasks: PcIssue[] = [];
+/** A tarefa que a janela de conversa mostra agora: ela não acende o contador nem o aviso, e a janela a marca como lida. */
+let openTaskId = '';
+/** A resposta de cada tarefa que já deu aviso (o id da tarefa e a hora do comentário), para não avisar duas vezes. */
+const taskSeen = new Map<string, string>();
+/** Marcas de leitura que falharam (tarefa e hora da resposta): não tenta de novo a cada leitura da janela. */
+const taskReadTried = new Set<string>();
 /** Tarefas já buscadas uma a uma (não busca de novo se falhou). */
 const issueTried = new Set<string>();
 const needIssue = (id: string | null | undefined): boolean => {
@@ -523,6 +562,8 @@ let loginExpired = false;
 /** Quem abriu a página (o id da pessoa no Paperclip), para a atividade dizer "Você". */
 let me = '';
 let myEmail = '';
+/** O nome da conta de quem abriu a página no Paperclip (0.9.0: o rosto dela na fileira de quem está no Clipville). */
+let myName = '';
 /** Quem pediu cada cartão e cada aprovação: as linhas de resposta do registro vêm em nome da pessoa que clicou. */
 const interactionOwner = new Map<string, string>();
 const approvalOwner = new Map<string, string>();
@@ -549,7 +590,7 @@ async function ensureCompany(): Promise<void> {
     companyId = list[0].id;
   }
   if (!company) company = await pc<PcCompany>(base());
-  const session = await pc<{ user?: { id?: string; email?: string } | null } | null>('/api/auth/get-session');
+  const session = await pc<{ user?: { id?: string; email?: string; name?: string | null } | null } | null>('/api/auth/get-session');
   const user = session?.user;
   if (me && !user?.id) throw new LoginExpired('login vencido');
   if (me && user?.id !== me) {
@@ -559,6 +600,9 @@ async function ensureCompany(): Promise<void> {
   }
   me = user?.id ?? '';
   myEmail = user?.email?.toLowerCase() ?? '';
+  myName = typeof user?.name === 'string' ? user.name : '';
+  // Quem está no Clipville (0.9.0): o aviso começa quando a empresa e a pessoa são conhecidas.
+  startPresence();
 }
 
 /** O registro de atividade diz o número e o título de tarefas já fechadas (que não vêm na lista de abertas). */
@@ -595,6 +639,23 @@ function issueIdOf(a: PcActivity): string {
 
 const byTime = (a: PcActivity, b: PcActivity): number => Date.parse(a.createdAt) - Date.parse(b.createdAt);
 
+/**
+ * Resposta nova numa tarefa que a própria pessoa pediu (0.8.3, 07/12/2026): a tarefa criada por ela (pelo
+ * "Tarefa nova" ou pela tela do Paperclip), com um agente responsável e um comentário de outra pessoa ou de um agente
+ * depois da última vez que ela criou, comentou ou leu. Ficam de fora:
+ * - a tarefa que nasceu de uma conversa (o `originIssueId` aponta para algo que não é a tarefa-mãe): o aviso dela já
+ *   chega na conversa;
+ * - a tarefa que só está na lista por ter um cartão esperando a pessoa: ela já levanta a mão do agente.
+ */
+function isTaskReply(i: PcIssue): boolean {
+  if (!me || i.conversationAgentId || i.createdByUserId !== me || i.createdByAgentId || !i.assigneeAgentId) return false;
+  if (i.originIssueId && i.originIssueId !== i.parentId) return false;
+  if (i.companyId && i.companyId !== companyId) return false;
+  const reply = Date.parse(i.lastExternalCommentAt ?? '');
+  const touched = Date.parse(i.myLastTouchAt ?? '') || 0;
+  return Number.isFinite(reply) && reply > touched;
+}
+
 async function refresh(): Promise<void> {
   await ensureCompany();
   await refreshConfig();
@@ -620,7 +681,7 @@ async function refresh(): Promise<void> {
   activity = acts;
   if (full) {
     forceFull = false;
-    const [issues, appr, chats] = await Promise.all([
+    const [issues, appr, chats, unread] = await Promise.all([
       pc<PcIssue[]>(`${base()}/issues?status=backlog,todo,in_progress,in_review,blocked`),
       pc<PcApproval[]>(`${base()}/approvals?status=pending`),
       pc<PcChat[]>(`${base()}/chats`).then((list) => {
@@ -631,9 +692,15 @@ async function refresh(): Promise<void> {
         if (err instanceof WriteError && err.status === 404) chatOff = true;
         return null;
       }),
+      // Se a lista falhar, valem as tarefas da leitura anterior (o contador não pisca).
+      soft(pc<PcIssue[]>(`${base()}/issues?unreadForUserId=me`)),
     ]);
     openIssues = Array.isArray(issues) ? issues.filter((i) => !i.conversationAgentId) : [];
     for (const i of openIssues) rememberIssue(i);
+    if (Array.isArray(unread)) {
+      unreadTasks = unread.filter(isTaskReply);
+      for (const i of unreadTasks) rememberIssue(i);
+    }
     if (chatOff) myChats.clear();
     if (Array.isArray(chats)) {
       myChats = new Map(chats.filter((i) => me && i.conversationUserId === me).map((i) => [i.conversationAgentId, i]));
@@ -703,13 +770,15 @@ async function refreshStats(now: number): Promise<void> {
   day.setHours(0, 0, 0, 0);
   const week = new Date(day.getTime() - 6 * 86_400_000);
   const costs = (query: string): Promise<PcCost[] | null> => soft(pc<PcCost[]>(`${base()}/costs/by-agent?${query}`));
-  const [cToday, cWeek, cAll, allRuns, conns] = await Promise.all([
+  const [cToday, cWeek, cAll, allRuns, conns, dir] = await Promise.all([
     costs(`from=${encodeURIComponent(day.toISOString())}`),
     costs(`from=${encodeURIComponent(week.toISOString())}`),
     costs('period=all'),
     soft(pc<PcRun[]>(`${base()}/heartbeat-runs?limit=${RUNS_MAX}&summary=true`)),
     soft(pc<{ connections?: PcConnection[] }>(`${base()}/ai-connections`)),
+    soft(pc<{ users?: PcDirectoryUser[] }>(`${base()}/user-directory`)),
   ]);
+  if (dir && Array.isArray(dir.users)) applyDirectory(dir.users);
   if (cToday || cWeek || cAll) {
     const tok = new Map<string, ClipvilleTokens[]>();
     const bill = new Map<string, number>();
@@ -749,6 +818,8 @@ async function refreshStats(now: number): Promise<void> {
     runList = allRuns;
   }
   if (conns && Array.isArray(conns.connections)) connections = conns.connections;
+  // O uso do plano depende das conexões (qual conta é de assinatura): depois delas.
+  if (Array.isArray(allRuns)) await refreshUsage(allRuns);
   // Quem não tem nada na janela geral (as 80 linhas mais recentes da empresa) ganha a própria lista, para a tela
   // dizer a última coisa que ele fez em vez de repetir "sem tarefa".
   const inWindow = new Set(activity.map(agentOf).filter(Boolean));
@@ -769,6 +840,118 @@ async function refreshStats(now: number): Promise<void> {
 function num(v: unknown): number {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : 0;
   return Number.isFinite(n) ? n : 0;
+}
+
+// ------------------------------------------------------------------ uso do plano (0.9.0)
+// Toda rodada de um agente no Claude Code recebe da Anthropic o uso da conta naquele momento e o escreve no registro da
+// rodada. Para cada conta de assinatura do Claude, a ponte lê o registro da rodada mais recente de um agente dessa conta,
+// com o login de quem abriu a página e pela mesma rota que a tela do Paperclip usa para mostrar a rodada, e tira dele só
+// o aviso de uso (usage-log.ts). No máximo 64 KB do começo e, se a rodada terminou e é maior, 64 KB do fim; o resto do
+// registro (a conversa do agente) é descartado na hora. Releitura: junto com os números (refreshStats), quando uma rodada
+// começa ou termina e, com uma rodada em andamento, de 5 em 5 minutos. Rodada terminada não é relida.
+
+/** Os dois trechos lidos do registro de uma rodada, cada um com no máximo este tanto de bytes. */
+const LOG_PIECE = 64 * 1024;
+/** Até quanto tempo depois da medição o cartão de uso fica normal; depois, acinzentado. */
+const USAGE_FRESH_MS = 30 * 60_000;
+/** Quantas rodadas de uma conta tentar, da mais recente para trás, quando a mais recente não tem o aviso. */
+const USAGE_RUNS_TRIED = 3;
+
+type UsageFound = UsageReading & { agentId: string; runId: string };
+/** O último aviso de uso de cada conta, pelo id da conta no retrato ("cv:<conexão>"). */
+const usageByAccount = new Map<string, UsageFound>();
+/** A rodada mais recente de cada conta que já foi lida, com o estado dela: rodada terminada não é lida de novo. */
+const usageReadKey = new Map<string, string>();
+/** O aviso de cada rodada terminada já lida (null: ela não tem), para não ler o mesmo registro duas vezes. */
+const runUsage = new Map<string, UsageReading | null>();
+const RUN_USAGE_MAX = 100;
+
+const runInProgress = (r: PcRun): boolean => r.status === 'running' || r.status === 'queued';
+
+/**
+ * A conta de assinatura do Claude do agente (o mesmo id que `accountOf` dá ao selo), ou null: a de chave de API não tem
+ * janela de 5 horas nem semanal, e a do Codex fica para depois.
+ */
+function usageAccountOf(a: PcAgent): string | null {
+  if (providerOf(a) !== 'claude') return null;
+  const link = a.runtimeConfig?.aiConnection;
+  const conn = link?.connectionId ? connections.find((c) => c.id === link.connectionId) : undefined;
+  if (conn) return conn.method === 'subscription' ? `cv:${conn.id}` : null;
+  return link?.method === 'subscription' ? 'cv:claude:subscription' : null;
+}
+
+/** Um trecho do registro, por GET. */
+function runLog(runId: string, offset: number, align: boolean): Promise<PcRunLog> {
+  return pc<PcRunLog>(`/api/heartbeat-runs/${encodeURIComponent(runId)}/log?offset=${offset}&limitBytes=${LOG_PIECE}${align ? '&alignStartToRecord=true' : ''}`);
+}
+
+/** O último aviso de uso do registro de uma rodada; 'error' se a leitura falhou (aí vale o número anterior). */
+async function readRunUsage(r: PcRun): Promise<UsageReading | null | 'error'> {
+  const done = !runInProgress(r);
+  if (done && runUsage.has(r.id)) return runUsage.get(r.id) ?? null;
+  try {
+    const head = await runLog(r.id, 0, false);
+    let found = lastUsage(typeof head?.content === 'string' ? head.content : '');
+    // O fim do registro só numa rodada terminada: a em andamento ainda cresce, e o tamanho dela não é conhecido.
+    const size = num(r.logBytes);
+    if (done && typeof head?.nextOffset === 'number' && size > LOG_PIECE) {
+      const tail = await runLog(r.id, Math.max(head.nextOffset, size - LOG_PIECE), true);
+      const later = lastUsage(typeof tail?.content === 'string' ? tail.content : '');
+      if (later && (!found || later.fetchedAt >= found.fetchedAt)) found = later;
+    }
+    if (done) {
+      runUsage.set(r.id, found);
+      while (runUsage.size > RUN_USAGE_MAX) runUsage.delete(runUsage.keys().next().value!);
+    }
+    return found;
+  } catch (err) {
+    if (err instanceof LoginExpired) throw err;
+    return 'error';
+  }
+}
+
+async function refreshUsage(allRuns: readonly PcRun[]): Promise<void> {
+  const byAccount = new Map<string, Set<string>>();
+  for (const a of agents) {
+    const id = usageAccountOf(a);
+    if (!id) continue;
+    const set = byAccount.get(id) ?? new Set<string>();
+    set.add(a.id);
+    byAccount.set(id, set);
+  }
+  const start = (r: PcRun): number => ms(r.startedAt ?? r.createdAt, 0);
+  await Promise.all(
+    [...byAccount].map(async ([accountId, ids]) => {
+      // A fila (rodada que ainda não começou) não tem registro.
+      const list = allRuns.filter((r) => ids.has(r.agentId) && r.status !== 'queued' && !!r.startedAt).sort((x, y) => start(y) - start(x));
+      const newest = list[0];
+      if (!newest) return;
+      const key = `${newest.id}:${newest.status}`;
+      if (usageReadKey.get(accountId) === key && !runInProgress(newest)) return;
+      for (const r of list.slice(0, USAGE_RUNS_TRIED)) {
+        const found = await readRunUsage(r);
+        // Erro na leitura: fica o número anterior, e a próxima releitura tenta de novo.
+        if (found === 'error') return;
+        if (!found) continue;
+        const prev = usageByAccount.get(accountId);
+        if (!prev || found.fetchedAt >= prev.fetchedAt) usageByAccount.set(accountId, { ...found, agentId: r.agentId, runId: r.id });
+        break;
+      }
+      usageReadKey.set(accountId, key);
+    }),
+  );
+}
+
+const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
+
+/** A nota da dica do cartão: de que rodada e de que agente veio o número, e o aviso de que ele é da conta inteira. */
+function usageNote(found: UsageFound | undefined, now: number): string {
+  if (!found) return tr('Ainda sem número: ele aparece depois da próxima rodada de um agente nesta conta.');
+  const agent = agents.find((x) => x.id === found.agentId)?.name ?? tr('um agente');
+  const when = sameDay(found.fetchedAt, now)
+    ? tr('Medido na última rodada de {0}, às {1}.', [agent, formatClock(found.fetchedAt, false)])
+    : tr('Medido na última rodada de {0}, em {1}.', [agent, formatDateTime(found.fetchedAt)]);
+  return `${when} ${tr('O número é da conta inteira: inclui o que ela usou fora do escritório, como o Claude Code no computador e o claude.ai.')}`;
 }
 
 // ------------------------------------------------------------------ tradução para o Habblaud
@@ -1290,6 +1473,9 @@ function build(now: number): Built {
     const chatRun = chat ? chatRuns.get(chat.id) : undefined;
     const chatWait = chatWaits.get(a.id);
     if (chat) extra.chat = { unread: chat.unreadMessageCount ?? 0, issueRef: chat.identifier, lastExternalAt: chat.lastExternalCommentAt ?? undefined };
+    // A tarefa à vista na janela não conta: a janela a marca como lida.
+    const replies = unreadTasks.filter((i) => i.assigneeAgentId === a.id && i.id !== openTaskId);
+    if (replies.length) extra.taskReplies = replies.map((i) => ({ id: i.id, ref: i.identifier, label: refLabel(i.id, i.identifier), at: i.lastExternalCommentAt ?? '' }));
     if (chatOff) extra.chatOff = true;
     if (orderIds.has(a.id)) extra.orders = true;
     if (paused) {
@@ -1418,8 +1604,26 @@ function build(now: number): Built {
   // A ordem das salas que o mapa recebe na primeira vez: daqui em diante, mudar essa ordem pede recarregar a tela.
   if (shownRooms === null) shownRooms = roomOrder();
 
-  // As contas entram no retrato para o selo ter nome e cor. O uso do plano (5 h, semana) o Paperclip não informa:
-  // `usageStatus` fica "disabled" e os cartões de uso do topo ficam escondidos (clipville.css).
+  // O uso do plano (0.9.0): a conta de assinatura do Claude ganha a marca `clipville` (o cartão aparece mesmo sem número
+  // ainda) e, com um aviso de uso lido, as duas janelas. Medido há até 30 minutos, o cartão fica normal; depois,
+  // acinzentado. As outras contas continuam "disabled" e sem cartão (o remendo de ui/usage.ts as deixa de fora).
+  for (const a of list) {
+    const id = usageAccountOf(a);
+    const acc = id ? accounts.get(id) : undefined;
+    if (!id || !acc || acc.clipville) continue;
+    const found = usageByAccount.get(id);
+    acc.clipville = { note: usageNote(found, now) };
+    if (!found) continue;
+    acc.usage = {
+      ...(found.fiveHour ? { fiveHour: { ...found.fiveHour } } : {}),
+      ...(found.sevenDay ? { sevenDay: { ...found.sevenDay } } : {}),
+      source: 'clipville',
+      fetchedAt: found.fetchedAt,
+    };
+    acc.usageStatus = now - found.fetchedAt <= USAGE_FRESH_MS ? 'ok' : 'stale';
+  }
+
+  // As contas entram no retrato para o selo ter nome e cor e, as de assinatura do Claude, para o cartão de uso do topo.
   const snap: OfficeSnapshot = {
     rev: 0,
     serverTime: now,
@@ -1526,6 +1730,8 @@ const hub = (() => {
 
   function notices(snap: OfficeSnapshot, first: boolean): Notice[] {
     const out: Notice[] = [];
+    // A resposta que chegou com a tarefa à vista na janela já foi vista: não avisa depois que a janela fechar.
+    for (const i of unreadTasks) if (i.id === openTaskId) taskSeen.set(i.id, i.lastExternalCommentAt ?? '');
     for (const a of snap.agents) {
       const prev = statusSeen.get(a.id);
       statusSeen.set(a.id, a.status);
@@ -1535,9 +1741,14 @@ const hub = (() => {
       const chat = a.clipville?.chat;
       const oldChat = chatSeen.get(a.id);
       if (chat) chatSeen.set(a.id, chat);
+      const replies = (a.clipville?.taskReplies ?? []).filter((r) => taskSeen.get(r.id) !== r.at);
+      for (const r of replies) taskSeen.set(r.id, r.at);
       if (first) continue;
       if (a.id !== openChatAgent && chat?.unread && (chat.unread > (oldChat?.unread ?? 0) || chat.lastExternalAt !== oldChat?.lastExternalAt)) {
         out.push({ id: `cv-chat-${a.id}-${snap.serverTime}`, level: 'alert', text: tr('{0} respondeu', [a.name]), agentId: a.id, roomId: a.roomId, at: snap.serverTime });
+      }
+      for (const r of replies) {
+        out.push({ id: `cv-task-${r.id}-${snap.serverTime}`, level: 'alert', text: short(tr('{0} respondeu na {1}', [a.name, r.label]), 120), agentId: a.id, roomId: a.roomId, at: snap.serverTime });
       }
       if (errAt && errAt !== errPrev) {
         out.push({ id: `cv-erro-${a.id}-${errAt}`, level: 'warn', text: short(`⚠️ ${tr('{0}: a última rodada deu erro', [a.name])}`, 120), agentId: a.id, roomId: a.roomId, at: snap.serverTime });
@@ -1973,7 +2184,11 @@ async function historyRoute(p: string, url: URL): Promise<Response | null> {
     const input = await dayInput(day, tz, now, false);
     if (!input) return json({ error: tr(RUNS_UNREADABLE) }, 502);
     if (!listDays(input, tz, now, false).includes(day)) return json({ error: tr('nada gravado neste dia') }, 404);
-    const text = buildTimeline(input, day, tz, now, hub.snapshot() ?? { rooms: [], agents: [], accounts: [] });
+    // Na reprodução, os cartões de uso somem (0.9.0): o retrato reproduzido traz as contas, e o número de agora, com a
+    // hora de outro momento, enganaria. Sem número e sem a marca da ponte, a conta não ganha cartão.
+    const snap = hub.snapshot();
+    const accounts = (snap?.accounts ?? []).map(({ usage: _usage, clipville: _clip, ...a }) => ({ ...a, usageStatus: 'disabled' as const }));
+    const text = buildTimeline(input, day, tz, now, { rooms: snap?.rooms ?? [], agents: snap?.agents ?? [], accounts });
     return new Response(text, { status: 200, headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' } });
   } catch (err) {
     if (err instanceof LoginExpired) return json({ error: tr('seu login venceu: recarregue a página') }, 401);
@@ -2155,6 +2370,135 @@ function install(): void {
 
 install();
 
+// ------------------------------------------------------------------ quem está no Clipville (0.9.0)
+// Cada tela aberta avisa o processo de fundo da extensão "estou aqui" a cada 30 segundos e na hora em que a aba muda de
+// visibilidade, pela ponte da extensão e com o login de quem usa. A resposta é quem mais está com o Clipville aberto na
+// mesma empresa: só o código da pessoa, se a aba está à vista e desde quando. Quem é a pessoa o processo de fundo sabe
+// pelo Paperclip, nunca por algo que esta tela mande. Os nomes vêm da lista de pessoas do Paperclip (user-directory,
+// lida em refreshStats com o mesmo login) e da aba "Pessoas" da configuração. O aviso não grava nada no Paperclip:
+// continua durante a reprodução da linha do tempo.
+
+const PRESENCE_EVERY_MS = 30_000;
+/** Lista sem aviso que deu certo há este tempo fica velha: sobra só quem abriu a página (o mesmo prazo do processo de fundo). */
+const PRESENCE_TTL_MS = 90_000;
+
+interface PresenceEntry {
+  userId: string;
+  visible: boolean;
+  since: number;
+}
+
+let presence: PresenceEntry[] = [];
+let presenceAt = 0;
+let presenceStarted = false;
+let presenceBusy = false;
+let presenceAgain = false;
+/** As pessoas ativas da empresa, pelo código: o nome da conta no Paperclip e o papel (owner, admin, member...). */
+let directory = new Map<string, { name: string; role: string }>();
+
+function applyDirectory(users: readonly PcDirectoryUser[]): void {
+  const next = new Map<string, { name: string; role: string }>();
+  for (const u of users) {
+    if (!u || u.status !== 'active' || typeof u.principalId !== 'string' || !u.principalId) continue;
+    next.set(u.principalId, { name: typeof u.user?.name === 'string' ? cleanText(u.user.name) : '', role: typeof u.membershipRole === 'string' ? u.membershipRole : '' });
+  }
+  directory = next;
+  window.dispatchEvent(new Event('clipville:presence'));
+}
+
+/** A lista que o processo de fundo devolveu, conferida (null: resposta fora do formato). */
+function readPresence(v: unknown): PresenceEntry[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: PresenceEntry[] = [];
+  for (const raw of v.slice(0, 200)) {
+    const p = (raw ?? {}) as { userId?: unknown; visible?: unknown; since?: unknown };
+    if (typeof p.userId !== 'string' || !p.userId || p.userId.length > 200) continue;
+    const since = typeof p.since === 'string' ? Date.parse(p.since) : Number.NaN;
+    out.push({ userId: p.userId, visible: p.visible === true, since: Number.isFinite(since) ? since : Date.now() });
+  }
+  return out;
+}
+
+async function presencePing(): Promise<void> {
+  // Um aviso por vez; a aba que mudou de visibilidade no meio de um aviso manda outro logo depois.
+  if (presenceBusy) {
+    presenceAgain = true;
+    return;
+  }
+  presenceBusy = true;
+  try {
+    const r = await pluginCall<{ ok?: boolean; people?: unknown } | null>('actions', 'presence', { visible: document.visibilityState === 'visible' });
+    const list = r?.ok ? readPresence(r.people) : null;
+    if (list) {
+      presence = list;
+      presenceAt = Date.now();
+      window.dispatchEvent(new Event('clipville:presence'));
+    }
+  } catch {
+    // Sem resposta (a extensão reiniciando, o login vencido): fica a última lista, que envelhece sozinha (clipvillePresence).
+  } finally {
+    presenceBusy = false;
+    if (presenceAgain) {
+      presenceAgain = false;
+      void presencePing();
+    }
+  }
+}
+
+/** Começa o aviso de presença (uma vez por página), quando a empresa e a pessoa já são conhecidas. */
+function startPresence(): void {
+  if (presenceStarted || !companyId || !PLUGIN_ID || !me) return;
+  presenceStarted = true;
+  void presencePing();
+  setInterval(() => void presencePing(), PRESENCE_EVERY_MS);
+  document.addEventListener('visibilitychange', () => void presencePing());
+}
+
+/** Uma pessoa na fileira de rostos da barra de cima. */
+export interface ClipvillePerson {
+  userId: string;
+  /** O nome que aparece: o da aba "Pessoas" ou, sem ele, o primeiro nome da conta no Paperclip. */
+  name: string;
+  /** O nome da conta no Paperclip ('' se a lista de pessoas não veio). */
+  accountName: string;
+  visible: boolean;
+  /** Desde quando está com o Clipville aberto (epoch ms). */
+  since: number;
+  me: boolean;
+  /** O sorteio do rosto: o do rosto guardado ou o código da pessoa. */
+  seed: number;
+  /** O rosto guardado na gaveta dos bonecos (chave "user:<código>"), se houver; sem ele, vale o sorteio. */
+  character?: StoredCharacter;
+}
+
+const firstName = (s: string): string => s.trim().split(/\s+/)[0] ?? '';
+
+function personView(userId: string, since: number, visible: boolean, isMe: boolean): ClipvillePerson {
+  const accountName = directory.get(userId)?.name || (isMe ? cleanText(myName) : '');
+  const given = (config.people ?? []).find((p) => p.match === userId)?.name;
+  const ch = characterOf(`user:${userId}`);
+  return {
+    userId,
+    name: given || firstName(accountName) || tr('Pessoa'),
+    accountName,
+    visible,
+    since,
+    me: isMe,
+    seed: ch?.seed ?? hash32(userId),
+    ...(ch ? { character: ch } : {}),
+  };
+}
+
+/** Quem está com o Clipville aberto: você primeiro, depois os outros por ordem de chegada. */
+export function clipvillePresence(): ClipvillePerson[] {
+  if (!me) return [];
+  const fresh = Date.now() - presenceAt <= PRESENCE_TTL_MS ? presence : [];
+  const mine = fresh.find((p) => p.userId === me);
+  const list = [personView(me, mine?.since ?? START, document.visibilityState === 'visible', true)];
+  for (const p of fresh) if (p.userId !== me) list.push(personView(p.userId, p.since, p.visible, false));
+  return list;
+}
+
 // ------------------------------------------------------------------ o que a tela do Clipville consulta (ui.ts)
 
 export const clipvilleState = {
@@ -2181,6 +2525,12 @@ export const clipvilleState = {
   },
   setOpenChat(agentId: string): void {
     openChatAgent = agentId;
+  },
+  /** A tarefa que a janela de conversa mostra ('' = nenhuma): sai do contador "respostas novas" na hora. */
+  setOpenTask(taskId: string): void {
+    if (openTaskId === taskId) return;
+    openTaskId = taskId;
+    hub.redraw();
   },
   /** A linha do tempo entrou ou saiu da reprodução (ui.ts): durante ela, nada escreve no Paperclip. */
   setReplay(on: boolean): void {
@@ -2255,6 +2605,11 @@ export interface OfficeView {
   companyPrefix: string;
   /** Os bonecos guardados (etapa 4), uma cópia: vão no Exportar. */
   characters: Record<string, StoredCharacter>;
+  /**
+   * As pessoas ativas da empresa (0.9.0), para a aba "Pessoas": o código, o nome da conta no Paperclip e o papel. Vazia
+   * enquanto a lista do Paperclip não veio.
+   */
+  people: Array<{ id: string; name: string; role: string; me: boolean; face: { seed: number; look: 'f' | 'm'; parts?: StoredCharacter['parts'] } }>;
 }
 
 /** O resultado de gravar: o código do problema vem do processo de fundo (ou daqui, quando nem chegou lá). */
@@ -2306,6 +2661,13 @@ export function clipvilleOffice(): OfficeView {
     companyName: company?.name ?? '',
     companyPrefix: prefix(),
     characters: structuredClone(characters),
+    people: [...directory]
+      .map(([id, p]) => {
+        // O mesmo rosto da fileira da barra de cima: o guardado para a pessoa ou o sorteado pelo código dela.
+        const ch = characterOf(`user:${id}`);
+        return { id, name: p.name, role: p.role, me: id === me, face: { seed: ch?.seed ?? hash32(id), look: ch?.look ?? 'm', ...(ch?.parts ? { parts: ch.parts } : {}) } };
+      })
+      .sort((x, y) => Number(y.me) - Number(x.me) || x.name.localeCompare(y.name, 'pt-BR')),
   };
 }
 
@@ -2490,8 +2852,11 @@ class WriteError extends Error {
 
 /** A frase do Habblaud na reprodução da linha do tempo: o escritório mostrado é o de outro momento. */
 const REPLAY_BLOCK = 'Sem mensagens no timelapse: o escritório mostrado é o de outro momento';
-/** A leitura da extensão (configuração e bonecos) vai por POST, mas não escreve: continua valendo na reprodução. */
-const PLUGIN_READ = /^\/api\/plugins\/[^/]+\/data\//;
+/**
+ * A leitura da extensão (configuração e bonecos) e o aviso de presença (0.9.0) vão por POST, mas não escrevem no
+ * Paperclip: continuam valendo na reprodução.
+ */
+const PLUGIN_READ = /^\/api\/plugins\/[^/]+\/(?:data\/|actions\/presence$)/;
 
 /**
  * Escreve no Paperclip com o login de quem usa. Mesma origem: o navegador manda o cookie e a origem da página, que o
@@ -2863,6 +3228,28 @@ export async function clipvilleChatRead(agentId: string, issueId: string, commen
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * A janela mostrou a tarefa até a mensagem de `latestAt` (0.8.3). Se a tarefa estava entre as que têm resposta não lida,
+ * marca como lida no Paperclip, com o login de quem usa: é a mesma marca que a tela do Paperclip põe ao abrir a tarefa, e
+ * vale lá também. Não grava nada quando a tarefa não está nessa lista, quando a janela já mostra outra coisa ou quando a
+ * resposta chegou depois do que a janela mostra (a próxima leitura dela marca).
+ */
+export async function clipvilleTaskSeen(taskId: string, latestAt: string): Promise<void> {
+  const i = unreadTasks.find((x) => x.id === taskId);
+  if (!i || openTaskId !== taskId || !UUID_RE.test(taskId)) return;
+  const reply = i.lastExternalCommentAt ?? '';
+  const key = `${taskId}:${reply}`;
+  if (taskReadTried.has(key) || !(Date.parse(latestAt) >= Date.parse(reply))) return;
+  taskReadTried.add(key);
+  try {
+    await pcPost(`${issuePath(taskId)}/read`, {});
+    unreadTasks = unreadTasks.filter((x) => x.id !== taskId);
+    hub.kick();
+  } catch (err) {
+    console.warn('[clipville] não consegui marcar a tarefa como lida:', err instanceof Error ? err.message : err);
   }
 }
 

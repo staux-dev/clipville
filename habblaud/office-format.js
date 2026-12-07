@@ -30,6 +30,8 @@ export const LIMITS = Object.freeze({
   match: 120,
   accountName: 60,
   short: 2,
+  people: 50,
+  personName: 24,
   ordersTo: 50,
   byUser: 50,
   userKey: 120,
@@ -41,7 +43,7 @@ const ROOM_ID = /^[a-z0-9-]{1,40}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const ACTION = /^[a-z0-9_]{1,60}$/;
 /** Campos do formato, na ordem em que a configuração limpa sai. */
-const FIELDS = ['version', 'rooms', 'fallbackRoom', 'hide', 'hideProcessAgents', 'titles', 'accounts', 'orders', 'publish', 'looks', 'createAgent'];
+const FIELDS = ['version', 'rooms', 'fallbackRoom', 'hide', 'hideProcessAgents', 'titles', 'accounts', 'people', 'orders', 'publish', 'looks', 'createAgent'];
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const count = (s) => [...s].length;
@@ -235,6 +237,26 @@ function clean(input) {
       if (!accounts.some((x) => x.match === acc.match)) accounts.push(acc);
     });
     out.accounts = accounts;
+  }
+
+  // Pessoas: o nome de cada pessoa no Clipville (desde a 0.9.0). `match` é o código da pessoa no Paperclip.
+  // Nome vazio é o mesmo que nome nenhum (a pessoa aparece com o primeiro nome da conta do Paperclip).
+  if (input.people !== undefined) {
+    if (!Array.isArray(input.people)) bad('A lista de pessoas está num formato que o Clipville não entende.');
+    if (input.people.length > LIMITS.people) bad('São {0} pessoas; o limite é {1}.', input.people.length, LIMITS.people);
+    const people = [];
+    input.people.forEach((p, i) => {
+      const n = i + 1;
+      if (!isObject(p)) bad('A pessoa {0} está num formato que o Clipville não entende.', n);
+      for (const k of Object.keys(p)) if (!['match', 'name'].includes(k)) ignored.push(`people[${i}].${k}`);
+      if (typeof p.match !== 'string' || !p.match.trim() || count(p.match.trim()) > LIMITS.userKey) bad('A pessoa {0} precisa dizer o código dela no Paperclip (match), com até {1} letras.', n, LIMITS.userKey);
+      if (typeof p.name !== 'string') bad('O nome da pessoa {0} precisa ter até {1} letras.', n, LIMITS.personName);
+      const name = cleanText(p.name);
+      if (count(name) > LIMITS.personName) bad('O nome da pessoa {0} precisa ter até {1} letras.', n, LIMITS.personName);
+      const match = p.match.trim();
+      if (name && !people.some((x) => x.match === match)) people.push({ match, name });
+    });
+    out.people = people;
   }
 
   // Quem recebe tarefa nova

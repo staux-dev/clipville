@@ -21,6 +21,11 @@ export interface ClipvilleAgentExtra {
   chatBlocked?: string;
   chatOff?: boolean;
   chat?: { unread: number; issueRef: string; lastExternalAt?: string };
+  /**
+   * Tarefas deste agente que você pediu e que têm resposta que você ainda não leu (0.8.3): entram no contador "respostas
+   * novas". `label` é o número como aparece ("STA-27 [@STA-22]"); `at`, a hora da resposta.
+   */
+  taskReplies?: Array<{ id: string; ref: string; label: string; at: string }>;
   orders?: boolean;
   commentable?: Array<{ id: string; ref: string; parentRef?: string; title: string; running: boolean }>;
   chatQuestion?: ClipvilleCard;
@@ -41,6 +46,15 @@ export interface ClipvilleAgentExtra {
   lastRun?: { startedAt: number; durationMs?: number; running?: boolean; failed?: boolean };
   /** O pedido que o agente espera e que dá para responder pelo Clipville (o mais antigo, quando há vários). */
   card?: ClipvilleCard;
+}
+
+/**
+ * O que a ponte diz a mais sobre uma conta de assinatura do Claude (desde a 0.9.0). Vai no campo opcional `clipville` de
+ * AccountInfo (shared/types.ts); a conta que o tem ganha o cartão de uso na barra de cima, mesmo sem número ainda.
+ */
+export interface ClipvilleAccountExtra {
+  /** Para a dica do cartão: de que rodada e de que agente veio o número, e o aviso de que ele é da conta inteira. */
+  note?: string;
 }
 
 /** Uma opção de uma pergunta. */

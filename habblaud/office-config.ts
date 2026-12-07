@@ -1,7 +1,8 @@
 // Clipville: a janela "Configurar escritório" (etapa 5, versão 0.6.0). Licença MIT (NOTICE.md).
 //
 // Abre pela engrenagem (Configurações, grupo "Escritório", botão "Configurar escritório…") e pelo aviso de agente novo.
-// Quatro abas: Salas, Agentes, Contas de IA e Avançado. A pessoa mexe à vontade e nada muda no escritório até o
+// Cinco abas: Salas, Agentes, Contas de IA, Pessoas (desde a 0.9.0: o nome de cada pessoa na fileira de rostos da barra
+// de cima) e Avançado. A pessoa mexe à vontade e nada muda no escritório até o
 // "Salvar", que manda a configuração inteira, com a versão de partida, para o processo de fundo da extensão
 // (adapter.ts, clipvilleOfficeSave). Quem decide se a gravação passa é o processo de fundo; aqui só se desligam os
 // controles de quem não pode mudar.
@@ -10,6 +11,7 @@
 // Etapa 4 (0.7.0): o Exportar leva também os bonecos dos agentes (chave `characters`), e o Importar de um arquivo com
 // bonecos os deixa pendentes até o "Salvar", que grava a configuração (se mudou) e depois troca os bonecos. Arquivo sem
 // a chave `characters` não mexe em boneco nenhum. "Voltar à anterior" e "Voltar ao padrão" não tocam nos bonecos.
+import { createAvatar } from '../ui/avatar';
 import type { UiContext } from '../ui/context';
 import { h, iconButton, setAttr, setHidden, setText } from '../ui/dom';
 import { ICONS } from '../ui/icons';
@@ -30,10 +32,10 @@ import {
   type OfficeResult,
   type OfficeView,
 } from './adapter';
-import { cleanConfig, cleanText, DEFAULT_FALLBACK, LIMITS, publishChanged, roomIdFor, sameName, type OfficeAccount, type OfficeConfig, type OfficeRoom } from './office-format.js';
+import { cleanConfig, cleanText, DEFAULT_FALLBACK, LIMITS, publishChanged, roomIdFor, sameName, type OfficeAccount, type OfficeConfig, type OfficePerson, type OfficeRoom } from './office-format.js';
 import { cleanCharacters, sameCharacters, type StoredCharacter } from './character-format.js';
 
-export type OfficeTab = 'rooms' | 'agents' | 'accounts' | 'advanced';
+export type OfficeTab = 'rooms' | 'agents' | 'accounts' | 'people' | 'advanced';
 
 /** Abre a janela (quem a monta é o ui.ts, que escuta este evento). */
 export function openOfficeConfig(tab?: OfficeTab, opener?: HTMLElement | null): void {
@@ -64,6 +66,7 @@ const TABS: [OfficeTab, string][] = [
   ['rooms', 'Salas'],
   ['agents', 'Agentes'],
   ['accounts', 'Contas de IA'],
+  ['people', 'Pessoas'],
   ['advanced', 'Avançado'],
 ];
 
@@ -83,6 +86,7 @@ function canonical(c: OfficeConfig | null): OfficeConfig | null {
   if (out.hide && !out.hide.length) delete out.hide;
   if (out.titles && !Object.keys(out.titles).length) delete out.titles;
   if (out.accounts && !out.accounts.length) delete out.accounts;
+  if (out.people && !out.people.length) delete out.people;
   if (out.looks && !Object.keys(out.looks).length) delete out.looks;
   return out;
 }
@@ -415,6 +419,7 @@ export class OfficeConfigWindow {
     if (this.tab === 'rooms') this.renderRooms(ro);
     else if (this.tab === 'agents') this.renderAgents(ro);
     else if (this.tab === 'accounts') this.renderAccounts(ro);
+    else if (this.tab === 'people') this.renderPeople(ro);
     else this.renderAdvanced(ro);
     if (focusKey) this.body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus();
   }
@@ -806,6 +811,62 @@ export class OfficeConfigWindow {
     );
   }
 
+  // ---------------------------------------------------------------- aba Pessoas (0.9.0)
+
+  private renderPeople(ro: boolean): void {
+    const people = this.view?.people ?? [];
+    this.body.append(
+      h('p', { class: 'cv-office__lead', text: tr('A fileira de rostos da barra de cima mostra quem está com o Clipville aberto. Aqui você escolhe o nome que aparece embaixo do rosto de cada pessoa. Em branco, aparece o primeiro nome da conta do Paperclip.') }),
+      people.length
+        ? h('ul', { class: 'cv-office__accounts cv-office__people' }, ...people.map((p) => this.personRow(p, ro)))
+        : h('p', { class: 'cv-office__hint', text: tr('A lista de pessoas da empresa ainda não chegou do Paperclip. Feche a janela e abra de novo daqui a pouco.') }),
+    );
+  }
+
+  /** O nome dado à pessoa na configuração (pelo código dela no Paperclip). */
+  private personOf(id: string): OfficePerson | undefined {
+    return (this.draft!.people ?? []).find((x) => x.match === id);
+  }
+
+  /** Muda o nome; em branco, a entrada sai da configuração. A entrada que já existe fica no mesmo lugar da lista. */
+  private setPerson(id: string, value: string): void {
+    const list = (this.draft!.people ??= []);
+    const i = list.findIndex((x) => x.match === id);
+    if (!value.trim()) {
+      if (i >= 0) list.splice(i, 1);
+    } else if (i >= 0) list[i] = { match: id, name: value };
+    else list.push({ match: id, name: value });
+  }
+
+  private personRow(p: OfficeView['people'][number], ro: boolean): HTMLElement {
+    const firstName = p.name.trim().split(/\s+/)[0] ?? '';
+    const fallback = firstName || tr('Pessoa');
+    const account = p.name || tr('(sem nome no Paperclip)');
+    const role = p.role === 'owner' ? tr('dono') : p.role === 'admin' ? tr('administrador') : tr('membro');
+    const meta = [tr('no Paperclip: {0}', [account]), role, ...(p.me ? [tr('você')] : [])].join(' · ');
+    const label = h('strong', { class: 'cv-office__acc-name' });
+    const paint = (): void => {
+      const shown = cleanText(this.personOf(p.id)?.name ?? '') || fallback;
+      setText(label, shown);
+      label.title = shown;
+    };
+    const name = h('input', { class: 'cv-office__input', type: 'text', attrs: { maxlength: LIMITS.personName, placeholder: fallback, 'aria-label': tr('Nome no Clipville de {0}', [account]), 'data-focus': `person:${p.id}`, spellcheck: 'false' } });
+    name.value = this.personOf(p.id)?.name ?? '';
+    name.disabled = ro;
+    name.addEventListener('input', () => {
+      this.setPerson(p.id, name.value);
+      paint();
+      this.touched();
+    });
+    paint();
+    return h(
+      'li',
+      { class: 'cv-office__account cv-office__person' },
+      h('div', { class: 'cv-office__acc-head' }, createAvatar({ seed: p.face.seed, look: p.face.look, kind: 'main', parts: p.face.parts }, 'sm'), label, h('span', { class: 'cv-office__acc-meta', text: meta, title: meta })),
+      h('div', { class: 'cv-office__acc-fields' }, h('label', { class: 'cv-office__field cv-office__field--grow' }, h('span', { class: 'cv-office__field-label', text: tr('Nome no Clipville') }), name)),
+    );
+  }
+
   // ---------------------------------------------------------------- aba Avançado
 
   private renderAdvanced(ro: boolean): void {
@@ -928,13 +989,15 @@ export class OfficeConfigWindow {
     const rooms = next.rooms?.length ?? 0;
     const placed = new Set((next.rooms ?? []).flatMap((x) => x.agents)).size;
     const accounts = next.accounts?.length ?? 0;
+    const named = next.people?.length ?? 0;
     const publish = publishChanged(this.base, next);
     const n = characters ? Object.keys(characters).length : 0;
     this.imported = {
-      summary: tr('{0}, {1}, {2}, regra de publicar: {3}.', [
+      summary: tr('{0}, {1}, {2}, {3}, regra de publicar: {4}.', [
         plural(rooms, '{0} sala', '{0} salas'),
         plural(placed, '{0} agente com sala', '{0} agentes com sala'),
         plural(accounts, '{0} conta', '{0} contas'),
+        plural(named, '{0} pessoa com nome', '{0} pessoas com nome'),
         publish ? tr('muda') : tr('não muda'),
       ]),
       charactersLine: !characters

@@ -750,6 +750,20 @@ index 7ef4031..bcf82cb 100644
    }
  
    private metaFromStore(id: string): AgentMeta | undefined {
+diff --git a/client/src/ui/format.ts b/client/src/ui/format.ts
+index d89d4b1..28174af 100644
+--- a/client/src/ui/format.ts
++++ b/client/src/ui/format.ts
+@@ -61,7 +61,8 @@ export function formatCountdown(target: number, now: number): string {
+   const diff = target - now;
+   if (diff <= 0) return tr('agora');
+   if (diff < MINUTE) return tr('em menos de 1 min');
+-  return `em ${formatDuration(diff)}`;
++  // Clipville: "em" passa pela tradução (no inglês, "in"), porque a dica do cartão de uso mostra esta contagem.
++  return tr('em {0}', [formatDuration(diff)]);
+ }
+ 
+ function startOfDay(t: number): number {
 diff --git a/client/src/ui/icons.ts b/client/src/ui/icons.ts
 index 9d5d343..157ccc4 100644
 --- a/client/src/ui/icons.ts
@@ -1060,7 +1074,7 @@ index bfed60d..1d0bbb9 100644
        toast.answer = h('button', { class: 'ui-toast__answer', type: 'button', text: tr('Responder'), title: tr('Responder pelo escritório (aprovar, recusar ou responder a pergunta)'), hidden: !agent?.permission, on: { click: () => focusPermission(this.ctx, id) } });
        el.append(toast.answer);
 diff --git a/client/src/ui/topbar.ts b/client/src/ui/topbar.ts
-index 9d1f490..f1e2fbd 100644
+index 9d1f490..517c728 100644
 --- a/client/src/ui/topbar.ts
 +++ b/client/src/ui/topbar.ts
 @@ -12,6 +12,7 @@ import { UsageCards } from './usage';
@@ -1100,6 +1114,147 @@ index 9d1f490..f1e2fbd 100644
  
      this.sidebarBtn.setAttribute('aria-pressed', String(this.ctx.isPanelOpen('sidebar')));
      this.feedBtn.setAttribute('aria-pressed', String(this.ctx.isPanelOpen('feed')));
+diff --git a/client/src/ui/usage.ts b/client/src/ui/usage.ts
+index 35f34d0..76e4513 100644
+--- a/client/src/ui/usage.ts
++++ b/client/src/ui/usage.ts
+@@ -7,6 +7,9 @@
+ // Conta do Codex: os números vêm dos arquivos de sessão dele, que só se renovam enquanto alguma sessão roda; por isso
+ // a idade ("há 12 min") fica sempre à mostra. Sem cota nem créditos ("sem cota") nunca vira 0%. Não há o que
+ // instalar para o uso: "Como funciona" abre a ajuda na seção do Codex. Sem Opus/Sonnet nem e-mail (só o plano).
++// Clipville (0.9.0): só ganha cartão a conta de assinatura do Claude, que a ponte marca com `clipville` (a de chave de
++// API não tem janela de 5 h nem semanal); o número vem da última rodada de um agente, então a idade fica sempre à
++// mostra, sem "Como ativar" (não há o que instalar), e a dica traz a nota da ponte.
+ import type { AccountInfo } from '../../../shared/types';
+ import type { UiContext } from './context';
+ import { h, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
+@@ -21,6 +24,7 @@ export const SOURCE_LABEL: Record<NonNullable<AccountInfo['usage']>['source'], s
+   cache: tr('cache do /usage do Claude Code'),
+   statusline: tr('ao vivo (statusline do Claude Code)'),
+   codex: tr('arquivos do Codex'),
++  clipville: tr('última rodada de um agente'),
+ };
+ 
+ /** Origem para mostrar: o arquivo ao vivo pode ter sido gravado pelo mod do Habblaud ou pelo tap. */
+@@ -154,6 +158,11 @@ export function createUsageSetup(): HTMLElement {
+ /** ok/stale: números recentes/antigos; empty: sem números; noquota: Codex sem cota nem créditos (nunca 0%). */
+ export type CardState = 'ok' | 'stale' | 'empty' | 'noquota';
+ 
++/** Clipville: conta cujo cartão a ponte do Paperclip monta (assinatura do Claude). */
++function isClipville(a: Pick<AccountInfo, 'clipville'>): boolean {
++  return !!a.clipville;
++}
++
+ function hasWindows(a: Pick<AccountInfo, 'usage'>): boolean {
+   return !!a.usage && !!(a.usage.fiveHour || a.usage.sevenDay);
+ }
+@@ -168,10 +177,10 @@ export function cardState(a: Pick<AccountInfo, 'usage' | 'usageStatus'>): CardSt
+ }
+ 
+ /** A idade dos números fica sempre à mostra? (Codex: só se renovam enquanto alguma sessão roda.) */
+-export function showsUsageAge(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider'>): boolean {
++export function showsUsageAge(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider' | 'clipville'>): boolean {
+   if (!a.usage) return false;
+   const state = cardState(a);
+-  return state === 'stale' || (isCodex(a) && state !== 'empty');
++  return state === 'stale' || ((isCodex(a) || isClipville(a)) && state !== 'empty');
+ }
+ 
+ /** Linha embaixo do nome: e-mail; no Codex (sem e-mail), o plano; nas outras, a pasta. */
+@@ -182,10 +191,10 @@ export function usageSubtitle(a: Pick<AccountInfo, 'email' | 'plan' | 'configDir
+ }
+ 
+ /** Mensagem no lugar das barras (estados sem números): [longa, curta]. */
+-export function usageMessage(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider'>): [string, string] {
++export function usageMessage(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'provider' | 'clipville'>): [string, string] {
+   const state = cardState(a);
+   if (state === 'noquota') return [tr('sem cota'), tr('sem cota')];
+-  if (isCodex(a)) return [tr('sem dados ainda'), tr('sem dados')];
++  if (isCodex(a) || isClipville(a)) return [tr('sem dados ainda'), tr('sem dados')];
+   return [tr('sem dados de uso'), tr('sem dados')];
+ }
+ 
+@@ -215,10 +224,13 @@ export class UsageCards {
+     });
+     // A largura da janela mudou: refaz a conta de cabem-ou-não (ver fit()).
+     if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.fit()).observe(ctx.root);
++    // Clipville: a fileira de rostos da barra de cima mudou de tamanho (clipville/ui.ts).
++    addEventListener('clipville:topbar', () => this.fit());
+   }
+ 
+   render(): void {
+-    const accounts = this.ctx.store.snapshot?.accounts ?? [];
++    // Clipville: conta sem número nem marca da ponte (chave de API, Codex por enquanto) não ganha cartão.
++    const accounts = (this.ctx.store.snapshot?.accounts ?? []).filter((a) => isClipville(a) || !!a.usage);
+     this.list.sync(accounts);
+     this.el.classList.toggle('is-empty', accounts.length === 0);
+     setStyleVar(this.el, '--count', String(accounts.length));
+@@ -337,6 +349,7 @@ export class UsageCards {
+     const r = this.refs.get(card)!;
+     const now = this.ctx.now();
+     const codex = isCodex(a);
++    const clip = isClipville(a);
+     updateAccountChip(r.chip, a);
+     setStyleVar(card, '--acc', a.color);
+     setText(r.name, a.name);
+@@ -371,7 +384,9 @@ export class UsageCards {
+         r.state,
+         codex
+           ? tr('Atualizado {0}: o Codex só grava o uso enquanto alguma sessão roda.', [age])
+-          : tr('Números de {0}: podem não refletir o uso atual.', [age]),
++          : clip
++            ? tr('Medido {0}: o número muda quando um agente roda.', [age])
++            : tr('Números de {0}: podem não refletir o uso atual.', [age]),
+       );
+     }
+ 
+@@ -381,7 +396,7 @@ export class UsageCards {
+     setText(r.msgLong, msgLong);
+     setText(r.msgShort, msgShort);
+     setHidden(r.msg, state !== 'empty' && state !== 'noquota');
+-    setHidden(r.how, state === 'noquota');
++    setHidden(r.how, state === 'noquota' || clip);
+     r.msg.classList.toggle('is-noquota', state === 'noquota');
+     setTitle(r.msg, state === 'noquota' ? codexUsageNote(a, now) : '');
+     setText(r.howLong, codex ? tr('Como funciona') : tr('Como ativar'));
+@@ -396,11 +411,15 @@ export class UsageCards {
+     setText(r.tipTitle, `${a.name}${codex && !/codex/i.test(a.name) ? ' · Codex' : ''}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`);
+     const rows: [string, string][] = [];
+     if (codex) rows.push([tr('Ferramenta'), 'Codex']);
+-    if (a.email) rows.push(['E-mail', a.email]);
++    // Clipville: o campo do e-mail traz "assinatura" (o subtítulo do cartão), não um e-mail.
++    if (a.email && !isClipville(a)) rows.push(['E-mail', a.email]);
+     if (a.organization) rows.push([tr('Organização'), a.organization]);
+     if (a.plan) rows.push([tr('Plano'), a.plan]);
+-    rows.push([tr('Pasta'), a.configDir]);
+-    rows.push([tr('Sessões abertas'), String(a.sessions)]);
++    // Clipville: sem pasta (a conta é uma conexão do Paperclip) e sem "sessões abertas" (os agentes não ficam abertos).
++    if (!isClipville(a)) {
++      rows.push([tr('Pasta'), a.configDir]);
++      rows.push([tr('Sessões abertas'), String(a.sessions)]);
++    }
+     const u = a.usage;
+     if (u && (u.fiveHour || u.sevenDay)) {
+       rows.push([tr('Sessão de 5 h'), five?.summary ?? '—']);
+@@ -427,6 +446,18 @@ export class UsageCards {
+       return;
+     }
+ 
++    // Clipville: a nota da ponte (de que rodada e de que agente veio o número), sem o passo a passo de instalar.
++    if (isClipville(a)) {
++      let extra = '';
++      if (state === 'stale') extra = tr('Números antigos: refletem a última leitura, não o uso de agora.');
++      else if (five?.renewed || week?.renewed) extra = tr('Uma das janelas já reiniciou depois da última leitura.');
++      const note = [a.clipville?.note ?? '', extra].filter(Boolean).join(' ');
++      setText(r.tipNote, note);
++      setHidden(r.tipNote, !note);
++      setHidden(r.tipSetup, true);
++      return;
++    }
++
+     let note = '';
+     if (state === 'empty')
+       note = u ? tr('A última leitura ({0}, {1}) não trouxe números de 5 h nem da semana.', [sourceLabel(u), relativeTime(u.fetchedAt, now)]) : tr('Ainda não há números de uso para esta conta.');
 diff --git a/client/src/ui/widgets.ts b/client/src/ui/widgets.ts
 index 29059c1..5bf4161 100644
 --- a/client/src/ui/widgets.ts
@@ -1257,14 +1412,14 @@ index 7511c19..1e4b30a 100644
    return s.replace(/\{(\d+)\}/g, (m, i: string) => (Number(i) < args.length ? String(args[Number(i)]) : m));
  }
 diff --git a/shared/types.ts b/shared/types.ts
-index 6c8cde9..acf51e9 100644
+index 6c8cde9..35b31ab 100644
 --- a/shared/types.ts
 +++ b/shared/types.ts
 @@ -6,6 +6,7 @@
  
  import type { AppearanceParts } from './appearance';
  import type { WorldMeta } from './world/api';
-+import type { ClipvilleAgentExtra } from './clipville-types';
++import type { ClipvilleAccountExtra, ClipvilleAgentExtra } from './clipville-types';
  
  export type AgentKind = 'main' | 'sub';
  
@@ -1277,6 +1432,28 @@ index 6c8cde9..acf51e9 100644
  }
  
  export interface RoomInfo {
+@@ -286,9 +289,10 @@ export interface AccountUsage {
+    * - 'statusline': capturado ao vivo e gravado em ~/.habblaud/usage/<conta>.json pelo mod do Habblaud
+    *   (mod/habblaud, recomendado) ou pelo scripts/statusline-tap.mjs (campo rate_limits do statusline);
+    * - 'cache': `cachedUsageUtilization` gravado pelo próprio Claude Code (atualiza quando alguém roda /usage);
+-   * - 'codex': `rate_limits` dos arquivos de sessão do Codex (só se renovam enquanto alguma sessão roda).
++   * - 'codex': `rate_limits` dos arquivos de sessão do Codex (só se renovam enquanto alguma sessão roda);
++   * - 'clipville': o aviso de uso que a última rodada de um agente gravou no registro do Paperclip (Clipville 0.9.0).
+    */
+-  source: 'cache' | 'statusline' | 'codex';
++  source: 'cache' | 'statusline' | 'codex' | 'clipville';
+   /** Quem gravou o arquivo ao vivo ('statusline'): o mod do Habblaud no Claude Code ou o tap de statusline. */
+   via?: 'mod' | 'tap';
+   /**
+@@ -326,6 +330,8 @@ export interface AccountInfo {
+    * - disabled: sem números (tap de statusline não instalado e nenhum cache do /usage).
+    */
+   usageStatus: 'ok' | 'stale' | 'disabled';
++  /** Clipville: de onde veio o número do uso (a rodada e o agente), para a dica do cartão. */
++  clipville?: ClipvilleAccountExtra;
+ }
+ 
+ export interface OfficeSnapshot {
 diff --git a/shared/world/appearance-flat.ts b/shared/world/appearance-flat.ts
 index d566e00..9f23845 100644
 --- a/shared/world/appearance-flat.ts
