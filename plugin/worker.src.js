@@ -1,0 +1,235 @@
+// Processo de fundo da extensão Clipville. Desde a versão 0.6.0 (etapa 5) ele guarda a configuração do escritório
+// (salas, quem fica em cada uma, nomes das contas de IA) no próprio Paperclip, separada por empresa, e é quem decide
+// se um pedido de gravação passa. Desde a 0.7.0 (etapa 4) guarda também o boneco de cada agente, numa gaveta própria
+// ao lado da configuração. O resto da tela continua lendo o Paperclip pelo navegador de quem abre a página.
+// O build empacota o SDK do Paperclip e os formatos (../habblaud/office-format.js e character-format.js) junto
+// (worker.js).
+//
+// Travas:
+// - só pessoa grava: o Paperclip entrega quem pede (actor.type "user", "agent" ou "system"), montado por ele, e tudo o
+//   que não for "user" é recusado. A rota de ações aceita chave de agente; por isso a trava fica aqui (e no filtro dos
+//   agentes do servidor);
+// - só o dono e o administrador da empresa gravam (05/12/2026, e para os bonecos, 06/12/2026): o papel
+//   é conferido na lista de membros a cada gravação;
+// - a empresa é a que o Paperclip conferiu e mandou junto (params.companyId), nunca a do corpo do pedido;
+// - a configuração e os bonecos são conferidos inteiros antes de gravar, e o log não leva o conteúdo.
+import { definePlugin, runWorker } from "@paperclipai/plugin-sdk";
+import { cleanConfig } from "../habblaud/office-format.js";
+import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, cleanCharacters } from "../habblaud/character-format.js";
+
+const KEY = "config";
+const PREV = "config.prev";
+/** Os bonecos (etapa 4): { rev, updatedAt, updatedBy, items: { <código do agente>: { seed?, look?, parts? } } }. */
+const CHARS = "characters";
+/** O valor de antes da última troca de todos (o Importar). Sem botão na tela: serve para recuperar pelo terminal. */
+const CHARS_PREV = "characters.prev";
+const EDIT_ROLES = new Set(["owner", "admin"]);
+
+const plugin = definePlugin({
+  async setup(ctx) {
+    const at = (companyId, stateKey) => ({ scopeKind: "company", scopeId: companyId, stateKey });
+
+    /** Fila por empresa: ler, comparar e gravar não é atômico entre dois pedidos, então um espera o outro. */
+    const queues = new Map();
+    function queued(companyId, work) {
+      const before = queues.get(companyId) ?? Promise.resolve();
+      const next = before.catch(() => undefined).then(work);
+      const tail = next.catch(() => undefined);
+      queues.set(companyId, tail);
+      void tail.then(() => {
+        if (queues.get(companyId) === tail) queues.delete(companyId);
+      });
+      return next;
+    }
+
+    /** Quem pede: pessoa logada, na empresa conferida pelo Paperclip. Senão, { ok: false, code: "forbidden" }. */
+    function person(params, context) {
+      const companyId = typeof params?.companyId === "string" ? params.companyId : "";
+      const actor = context?.actor;
+      if (!companyId || actor?.type !== "user" || !actor.userId) return { ok: false, code: "forbidden" };
+      if (context.companyId && context.companyId !== companyId) return { ok: false, code: "forbidden" };
+      return { ok: true, companyId, userId: actor.userId };
+    }
+
+    async function roleOf(companyId, userId) {
+      const members = await ctx.access.members.list({ companyId });
+      const m = (Array.isArray(members) ? members : []).find((x) => x?.principalType === "user" && x.principalId === userId && x.status === "active");
+      return typeof m?.membershipRole === "string" ? m.membershipRole : null;
+    }
+
+    const baseOf = (params) => (Number.isInteger(params?.baseRev) && params.baseRev >= 0 ? params.baseRev : null);
+    const revOf = (v) => (v && Number.isInteger(v.rev) ? v.rev : 0);
+    const stored = (v) => (v && typeof v === "object" && v.config && typeof v.config === "object" ? v : null);
+
+    /** Ações que gravam: pessoa, papel, versão de partida igual à guardada; tudo dentro da fila da empresa. */
+    function writer(work) {
+      return async (params, context) => {
+        const who = person(params, context);
+        if (!who.ok) return who;
+        const baseRev = baseOf(params);
+        if (baseRev === null) return { ok: false, code: "invalid", msg: "Pedido sem a versão de partida.", args: [] };
+        return queued(who.companyId, async () => {
+          const role = await roleOf(who.companyId, who.userId);
+          if (!EDIT_ROLES.has(role)) return { ok: false, code: "forbidden" };
+          const cur = stored(await ctx.state.get(at(who.companyId, KEY)));
+          if (revOf(cur) !== baseRev) return { ok: false, code: "conflict", rev: revOf(cur) };
+          const prev = stored(await ctx.state.get(at(who.companyId, PREV)));
+          return work({ ...who, params, cur, prev });
+        });
+      };
+    }
+
+    /** A versão nova é sempre maior que a atual e que a anterior (depois de "voltar ao padrão", a atual volta a 0). */
+    const nextRev = (cur, prev) => Math.max(revOf(cur), revOf(prev)) + 1;
+
+    // ---------------------------------------------------------------- bonecos (etapa 4)
+    const storedChars = (v) => (v && typeof v === "object" && v.items && typeof v.items === "object" && !Array.isArray(v.items) ? v : null);
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    /** Grava a chave como propriedade própria, mesmo um código "__proto__" (a atribuição comum trocaria o protótipo). */
+    const put = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+
+    /**
+     * Ações que gravam bonecos: pessoa, papel, tudo dentro da fila da empresa. Sem versão de partida: dentro da fila,
+     * cada ação lê o valor atual, muda só o que lhe cabe e grava com rev + 1. Duas pessoas em bonecos diferentes não se
+     * atrapalham; no mesmo boneco vale o último.
+     */
+    function characterWriter(work) {
+      return async (params, context) => {
+        const who = person(params, context);
+        if (!who.ok) return who;
+        return queued(who.companyId, async () => {
+          const role = await roleOf(who.companyId, who.userId);
+          if (!EDIT_ROLES.has(role)) return { ok: false, code: "forbidden" };
+          const cur = storedChars(await ctx.state.get(at(who.companyId, CHARS)));
+          return work({ ...who, params, cur });
+        });
+      };
+    }
+
+    async function writeChars(companyId, userId, cur, items) {
+      const value = { rev: revOf(cur) + 1, updatedAt: new Date().toISOString(), updatedBy: userId, items };
+      await ctx.state.set(at(companyId, CHARS), value);
+      return value;
+    }
+
+    const badAgent = () => ({ ok: false, code: "invalid", msg: "Um boneco é de um agente com código fora do tamanho (1 a {0} letras).", args: [CHARACTER_LIMITS.agentKey] });
+
+    ctx.data.register("config", async (params) => {
+      const companyId = typeof params?.companyId === "string" ? params.companyId : "";
+      if (!companyId) throw new Error("company required");
+      const [cur, prev, chars] = await Promise.all([ctx.state.get(at(companyId, KEY)), ctx.state.get(at(companyId, PREV)), ctx.state.get(at(companyId, CHARS))]);
+      const c = stored(cur);
+      const ch = storedChars(chars);
+      // Os bonecos vão junto, para a tela continuar fazendo um pedido só a cada 30 segundos.
+      const characters = ch ? { rev: revOf(ch), items: ch.items } : { rev: 0, items: {} };
+      // Sem `updatedBy`: é o id de uma pessoa, e a tela não precisa dele.
+      return c
+        ? { rev: revOf(c), updatedAt: c.updatedAt ?? null, config: c.config, hasPrevious: !!stored(prev), characters }
+        : { rev: 0, config: null, hasPrevious: !!stored(prev), characters };
+    });
+
+    ctx.actions.register("can-edit", async (params, context) => {
+      const who = person(params, context);
+      if (!who.ok) return { ok: true, canEdit: false, role: null };
+      const role = await roleOf(who.companyId, who.userId);
+      return { ok: true, canEdit: EDIT_ROLES.has(role), role };
+    });
+
+    ctx.actions.register(
+      "save-config",
+      writer(async ({ companyId, userId, params, cur, prev }) => {
+        const clean = cleanConfig(params.config);
+        if (!clean.ok) return clean;
+        const value = { rev: nextRev(cur, prev), updatedAt: new Date().toISOString(), updatedBy: userId, config: clean.config };
+        if (cur) await ctx.state.set(at(companyId, PREV), cur);
+        await ctx.state.set(at(companyId, KEY), value);
+        ctx.logger.info("Clipville: configuração do escritório gravada", { companyId, rev: value.rev, by: userId });
+        return { ok: true, rev: value.rev, updatedAt: value.updatedAt, config: value.config, hasPrevious: !!(cur ?? prev) };
+      }),
+    );
+
+    ctx.actions.register(
+      "restore-previous",
+      writer(async ({ companyId, userId, cur, prev }) => {
+        if (!prev) return { ok: false, code: "nothing_to_restore" };
+        // Confere de novo: o formato pode ter ficado mais exigente desde que a anterior foi gravada.
+        const clean = cleanConfig(prev.config);
+        if (!clean.ok) return { ok: false, code: "nothing_to_restore" };
+        const value = { rev: nextRev(cur, prev), updatedAt: new Date().toISOString(), updatedBy: userId, config: clean.config };
+        if (cur) await ctx.state.set(at(companyId, PREV), cur);
+        else await ctx.state.delete(at(companyId, PREV));
+        await ctx.state.set(at(companyId, KEY), value);
+        ctx.logger.info("Clipville: configuração anterior do escritório restaurada", { companyId, rev: value.rev, by: userId });
+        return { ok: true, rev: value.rev, updatedAt: value.updatedAt, config: value.config, hasPrevious: !!cur };
+      }),
+    );
+
+    ctx.actions.register(
+      "reset-config",
+      writer(async ({ companyId, userId, cur, prev }) => {
+        if (!cur) return { ok: true, rev: 0, config: null, hasPrevious: !!prev };
+        await ctx.state.set(at(companyId, PREV), cur);
+        await ctx.state.delete(at(companyId, KEY));
+        ctx.logger.info("Clipville: configuração do escritório voltou ao padrão", { companyId, rev: 0, by: userId });
+        return { ok: true, rev: 0, config: null, hasPrevious: true };
+      }),
+    );
+
+    // O boneco de um agente, pelo editor. Boneco vazio volta ao sorteio. O agente não precisa existir: o código é só a
+    // chave do mapa, e o boneco de um agente apagado fica guardado sem fazer mal.
+    ctx.actions.register(
+      "save-character",
+      characterWriter(async ({ companyId, userId, params, cur }) => {
+        const agentId = cleanAgentKey(params.agentId);
+        if (!agentId) return badAgent();
+        const clean = cleanCharacter(params.character, agentId);
+        if (!clean.ok) return clean;
+        const items = { ...(cur?.items ?? {}) };
+        if (clean.empty) {
+          if (!has(items, agentId)) return { ok: true, rev: revOf(cur), items };
+          delete items[agentId];
+        } else {
+          if (!has(items, agentId) && Object.keys(items).length >= CHARACTER_LIMITS.items) return { ok: false, code: "too_many", args: [CHARACTER_LIMITS.items] };
+          put(items, agentId, clean.character);
+        }
+        const value = await writeChars(companyId, userId, cur, items);
+        ctx.logger.info(clean.empty ? "Clipville: boneco voltou ao sorteio" : "Clipville: boneco gravado", { companyId, rev: value.rev, by: userId, agentId });
+        return { ok: true, rev: value.rev, items };
+      }),
+    );
+
+    // "Voltar ao sorteio". Sem boneco guardado, responde ok do mesmo jeito (o pedido repetido não é erro) e não grava.
+    ctx.actions.register(
+      "reset-character",
+      characterWriter(async ({ companyId, userId, params, cur }) => {
+        const agentId = cleanAgentKey(params.agentId);
+        if (!agentId) return badAgent();
+        const items = { ...(cur?.items ?? {}) };
+        if (!has(items, agentId)) return { ok: true, rev: revOf(cur), items };
+        delete items[agentId];
+        const value = await writeChars(companyId, userId, cur, items);
+        ctx.logger.info("Clipville: boneco voltou ao sorteio", { companyId, rev: value.rev, by: userId, agentId });
+        return { ok: true, rev: value.rev, items };
+      }),
+    );
+
+    // Troca todos os bonecos de uma vez (o Importar da janela "Configurar escritório"). O valor de antes fica em
+    // "characters.prev", para recuperar pelo terminal um Importar feito por engano.
+    ctx.actions.register(
+      "replace-characters",
+      characterWriter(async ({ companyId, userId, params, cur }) => {
+        const clean = cleanCharacters(params.items);
+        if (!clean.ok) return clean;
+        if (cur) await ctx.state.set(at(companyId, CHARS_PREV), cur);
+        const value = await writeChars(companyId, userId, cur, clean.items);
+        ctx.logger.info("Clipville: bonecos trocados pelo Importar", { companyId, rev: value.rev, by: userId, count: Object.keys(clean.items).length });
+        return { ok: true, rev: value.rev, items: clean.items };
+      }),
+    );
+
+    ctx.logger.info("Clipville 0.8.0 pronto: guarda a configuração do escritório e os bonecos dos agentes; a tela lê o Paperclip pelo navegador de quem abre a página.");
+  },
+});
+
+export default plugin;
+runWorker(plugin, import.meta.url);

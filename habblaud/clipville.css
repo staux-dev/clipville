@@ -1,0 +1,1192 @@
+/* Clipville: estilos das peças próprias e o que some da tela do Habblaud. Entra depois de ui/styles.css
+   (importado por clipville/ui.ts). Tudo vale dentro de .cv-root, a classe que o Clipville põe na raiz da interface. */
+
+/* ------------------------------------------------------------------ o que é do Habblaud e não funciona aqui
+   Regra do projeto: o que não funciona, some; o que entra numa etapa futura volta quando a etapa chegar. */
+.cv-root .ui-usage, /* cartões de uso do plano: a Anthropic não entrega esse número ao Paperclip */
+.cv-root .ui-hist-btn, /* histórico de sessões do Claude Code */
+.cv-root .ui-btn-deliv, /* entregas: lista montada pelo servidor do Habblaud */
+.cv-root .ui-counter--subagents, /* o Paperclip não tem subagentes do jeito do Claude Code */
+.cv-root .ui-node__term, /* atalho do terminal na lista */
+.cv-root .ui-empty .ui-btn--primary, /* "Ver demonstração" */
+.cv-root .ui-set-group--demo, /* Configurações: agentes de demonstração */
+.cv-root .ui-about, /* Configurações: versão e verificação de atualização do Habblaud */
+.cv-root .ui-ask__answer-hint /* dica do complemento de permissões do Claude Code */ {
+  display: none !important;
+}
+
+/* O Habblaud esconde o quadradinho de estado quando o mouse passa na linha, para pôr o atalho do terminal no lugar.
+   Aqui o atalho não existe (acima), então o quadradinho fica sempre à vista (06/12/2026). */
+.cv-root .ui-node__head > .ui-agent > .ui-status-dot {
+  visibility: visible !important;
+}
+
+/* ------------------------------------------------------------------ logo "Clipville" (43 x 10 px)
+   O "p" desce 2 px abaixo da linha, então o desenho é 6 px mais alto que o do Habblaud em escala 3x. */
+.ui-root.cv-root {
+  --top-h: 70px;
+}
+
+.cv-root .ui-wordmark {
+  width: 129px;
+  height: 30px;
+}
+
+.cv-root .ui-brand__text {
+  gap: 1px;
+}
+
+.cv-root .ui-splash__name .ui-wordmark {
+  width: 215px;
+  height: 50px;
+}
+
+/* ------------------------------------------------------------------ crédito "by staux" */
+.cv-credit {
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--ui-muted);
+}
+
+.cv-credit .staux-credito:hover {
+  color: var(--ui-text);
+}
+
+/* O "by" acompanha a marca (04/12/2026: ele ficava miúdo e colado no ">_"). O ">_ staux" é desenhado
+   com a Cascadia Mono Bold, em que cada letra ocupa 0,685 da altura do bloco. O "by" usa a mesma família e a mesma
+   altura de letra, e fica a 13 px do ">" (com a marca a 15 px), distância aprovada. O vão entre o ">_" e o
+   "staux" é a metade disso (ajuste no staux-credito.html). Onde a Cascadia não existe (fora do Windows),
+   entra a letra de largura fixa do sistema. */
+.cv-credit .cv-by {
+  font-family: 'Cascadia Mono', 'Cascadia Code', ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  font-size: 1.17em;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: pre;
+  /* Uma letra em branco mais esta margem dão os 13 px entre o "by" e o ">" (medido na tela, com a marca a 15 px). */
+  margin-right: 0.19em;
+}
+
+/* O prompt da Staux pisca sempre, mesmo com "movimento reduzido" ligado no sistema (regra da logo, diretriz 0.3).
+   A regra geral do Habblaud, que encurta toda animação nesse modo, não vale para ele. */
+@media (prefers-reduced-motion: reduce) {
+  .ui-root .cv-credit .staux-credito__cursor {
+    animation-duration: 1.1s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+/* Na abertura, as letras minúsculas do crédito têm a altura das de "Conectando ao escritório" (ajuste de
+   04/12/2026): o texto da abertura tem 13,5 px e minúscula de 7 px; o "staux" tem minúscula de 0,637 da altura do
+   bloco, então o bloco fica com 11 px. */
+.cv-credit--splash {
+  margin-top: 14px;
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------------------ barra de cima: voltar e contador "com erro" */
+/* Os cartões de uso empurravam os botões para a direita; sem eles, quem empurra é o próprio grupo. */
+.cv-root .ui-topbar__right {
+  margin-left: auto;
+}
+
+.cv-back {
+  margin-left: 8px;
+  text-decoration: none;
+}
+
+.cv-back .ui-px-icon {
+  width: 12px;
+  height: 14px;
+}
+
+/* Conversa no escritório. A moldura e as alças de arrastar são as da janela do Habblaud. */
+.cv-root .cv-chat {
+  --term-w: min(680px, calc(100vw - var(--gap) * 2));
+  --term-h: min(680px, calc(100dvh - var(--top-h) - var(--gap) * 2));
+  max-height: calc(100dvh - var(--gap) * 2);
+}
+
+.cv-root .cv-chat[hidden] { display: none; }
+.cv-root .cv-chat__bar { height: auto; min-height: 48px; justify-content: space-between; }
+.cv-chat__agent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.cv-chat__agent h2 { margin: 0; }
+.cv-chat__account {
+  padding: 2px 6px;
+  border: 1px solid var(--cv-account-color, var(--ui-line-strong));
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.cv-chat__tools, .cv-chat__reset, .cv-chat__destinations, .cv-chat__status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.cv-chat__tools, .cv-chat__reset { padding: 8px 14px; border-bottom: 1px solid var(--ui-line); }
+.cv-chat__presence { margin-right: auto; color: #b5c9ec; }
+.cv-chat__empty { margin: auto 14px 0; text-align: center; color: #b2bed6; }
+.cv-chat__messages { flex: 1 1 0; min-height: 0; overflow: auto; padding: 12px 14px; }
+.cv-chat__message {
+  width: fit-content;
+  max-width: min(85%, 58ch);
+  margin: 0 auto 9px 0;
+  padding: 8px 11px;
+  border: 1px solid #3a465b;
+  border-radius: 8px;
+  background: #1a2230;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.cv-chat__message.is-mine { margin-right: 0; margin-left: auto; background: #253957; }
+.cv-chat__message-meta { display: flex; gap: 12px; justify-content: space-between; color: #b4c4df; font-size: 12px; }
+.cv-chat__message .cv-md > :first-child { margin-top: 3px; }
+.cv-chat__message .cv-md > :last-child { margin-bottom: 0; }
+.cv-chat__message pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 8px;
+  white-space: pre;
+  background: #101723;
+  border-radius: 4px;
+}
+.cv-chat__divider { margin: 10px 0; padding-top: 6px; border-top: 1px solid #536580; text-align: center; color: #b4c4df; }
+.cv-chat > .cv-chat__button { align-self: flex-start; margin: 0 14px 8px; }
+.cv-chat__composer { padding: 10px 14px; border-top: 1px solid var(--ui-line-strong); }
+.cv-chat__button, .cv-new-task { min-height: 32px; padding-inline: 9px; }
+.cv-chat__button[aria-pressed="true"], .cv-new-task { background: #263754; border-color: #728fbd; }
+.cv-chat__destinations select, .cv-chat textarea {
+  border: 1px solid #52617b;
+  border-radius: 5px;
+  color: #eaf0fa;
+  background: #111a29;
+  font: inherit;
+}
+.cv-chat__destinations select { min-height: 32px; max-width: 100%; }
+.cv-chat__input { display: flex; align-items: flex-end; gap: 8px; }
+.cv-chat textarea { flex: 1 1 auto; min-width: 0; padding: 7px 9px; resize: none; line-height: 1.4; }
+.cv-chat__label { display: block; margin: 8px 0 3px; color: #c8d3e8; font-size: 12px; }
+.cv-chat__hint, .cv-chat__status { margin: 6px 0 0; color: #c0cee6; font-size: 13px; }
+.cv-chat :focus-visible, .cv-new-task:focus-visible { outline: 2px solid #abc8ff; outline-offset: 2px; }
+.cv-chat__button:disabled, .cv-chat textarea:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Tarefa aberta na janela (0.5.0): número, título, estado e link; o aviso de tarefa concluída no lugar da caixa de texto. */
+.cv-chat__task {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.cv-chat__task[hidden] { display: none; }
+.cv-chat__task-title { flex: 1 1 12ch; min-width: 0; color: #dfe7f5; overflow-wrap: anywhere; }
+.cv-chat__badge {
+  padding: 1px 7px;
+  border: 1px solid #5f7fb3;
+  border-radius: 20px;
+  color: #cfe0ff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cv-chat__badge.is-closed { border-color: #4fd18b; color: #9fe8c0; }
+.cv-chat__message.is-other { border-color: #5b4f7a; }
+.cv-chat__closed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #3f5a46;
+  border-radius: 6px;
+  background: rgba(79, 209, 139, 0.08);
+  color: #d4f2e1;
+}
+.cv-chat__closed[hidden] { display: none; }
+/* "Título da tarefa" e "Os arquivos vão junto do pedido." em linhas separadas. */
+.cv-chat__hint { white-space: pre-line; }
+/* "Tarefas fechadas" (0.5.1) do tamanho do nome, ao lado de "Tarefa nova": a lista aberta mostra os títulos inteiros. */
+.cv-chat__destinations .cv-chat__closed-tasks { width: auto; max-width: min(100%, 15em); }
+
+/* Agente trabalhando (0.5.1): três pontinhos quadrados embaixo da última mensagem, como o "digitando" de um chat, e os
+   mesmos pontinhos, menores, antes de "Enviando…". Com "movimento reduzido" ligado no sistema, eles só acendem e
+   apagam devagar, sem pular; a regra geral do Habblaud, que corta toda animação nesse modo, não vale para eles. */
+.cv-chat__typing {
+  width: fit-content;
+  margin: 0 auto 9px 0;
+  padding: 10px 13px 9px;
+  border: 1px solid #3a465b;
+  border-radius: 8px;
+  background: #1a2230;
+  color: #b5c9ec;
+}
+.cv-chat__typing[hidden], .cv-dots[hidden] { display: none; }
+.cv-dots { --cv-dots-jump: -5px; display: inline-flex; align-items: flex-end; gap: 5px; height: 12px; }
+.cv-dots i { width: 6px; height: 6px; background: currentColor; animation: cv-dots 1.2s ease-in-out infinite; }
+.cv-dots i:nth-child(2) { animation-delay: 0.15s; }
+.cv-dots i:nth-child(3) { animation-delay: 0.3s; }
+.cv-chat__status .cv-dots { --cv-dots-jump: -3px; gap: 3px; height: 9px; }
+.cv-chat__status .cv-dots i { width: 4px; height: 4px; }
+@keyframes cv-dots {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(var(--cv-dots-jump)); opacity: 1; }
+}
+@keyframes cv-dots-fade {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-root .cv-dots i {
+    animation-name: cv-dots-fade !important;
+    animation-duration: 1.6s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+/* Arquivos que vão junto: botão "Anexar", a lista com o tamanho e o "tirar"; a janela acende quando se arrasta um arquivo. */
+.cv-chat__attachrow { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 8px; margin-top: 6px; }
+.cv-chat__attachrow[hidden], .cv-chat__input[hidden], .cv-chat__label[hidden] { display: none; }
+.cv-chat__attach { display: inline-flex; align-items: center; gap: 6px; }
+.cv-chat__clip .ui-px-icon { width: 12px; height: 12px; }
+.cv-chat__files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cv-chat__files[hidden] { display: none; }
+.cv-chat__file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 2px 2px 8px;
+  border: 1px solid #52617b;
+  border-radius: 5px;
+  background: #111a29;
+  font-size: 12.5px;
+}
+.cv-chat__file-name { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-chat__file-size { color: #9fb0cc; white-space: nowrap; }
+.cv-chat__file-remove { width: 26px; height: 26px; }
+.cv-chat__file-remove .ui-px-icon { width: 10px; height: 10px; }
+.cv-root .cv-chat.is-dropping { box-shadow: 0 0 0 2px #abc8ff, var(--ui-shadow, 0 8px 30px rgba(0, 0, 0, 0.45)); }
+
+.cv-root .cv-unread {
+  min-width: 1.35em;
+  padding: 1px 4px;
+  border-radius: 20px;
+  background: #aecbff;
+  color: #101d33;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.cv-unread--row { margin-inline-start: 4px; }
+
+@media (max-width: 640px) {
+  .cv-root .cv-chat {
+    inset: calc(var(--top-h) + 4px) 5px auto;
+    width: auto;
+    height: calc(100dvh - var(--top-h) - 9px);
+  }
+  .cv-chat__input { align-items: stretch; flex-direction: column; }
+  .cv-chat__button { min-height: 40px; }
+  .cv-chat__message { max-width: 94%; }
+  .cv-new-task { font-size: 12px; }
+}
+
+.cv-counter-error {
+  background: rgba(255, 107, 107, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 107, 107, 0.5);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.cv-counter-error:hover {
+  background: rgba(255, 107, 107, 0.24);
+}
+
+.cv-counter-error .ui-counter__value,
+.cv-counter-error .ui-counter__label {
+  color: #ff9b8f;
+}
+
+/* Contador "respostas novas", na cor da bolinha de não lidas do botão "Conversar". */
+.cv-counter-unread {
+  background: rgba(174, 203, 255, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(174, 203, 255, 0.5);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.cv-counter-unread:hover {
+  background: rgba(174, 203, 255, 0.22);
+}
+
+.cv-counter-unread .ui-counter__value,
+.cv-counter-unread .ui-counter__label {
+  color: #aecbff;
+}
+
+/* ------------------------------------------------------------------ lista de agentes: cargo, erro e idade da atividade */
+.cv-root .ui-agent .ui-role {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 17px;
+}
+
+.ui-agent.is-cv-error {
+  background: rgba(255, 107, 107, 0.09);
+}
+
+.ui-agent.is-cv-error.is-selected {
+  background: rgba(255, 107, 107, 0.17);
+  box-shadow: inset 2px 0 0 var(--lv-crit);
+}
+
+.ui-agent.is-cv-error .ui-status-dot,
+.ui-status-dot.is-cv-error {
+  --st: var(--lv-crit);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--st) 22%, transparent),
+    0 0 8px color-mix(in srgb, var(--st) 55%, transparent);
+}
+
+/* Agente pausado no Paperclip: linha apagada e ponto cinza (ele continua no mapa, com o aviso "Pausado"). */
+.ui-agent.is-cv-paused {
+  opacity: 0.62;
+}
+
+.ui-agent.is-cv-paused .ui-status-dot,
+.ui-status-dot.is-cv-paused {
+  --st: var(--st-offline);
+  box-shadow: none;
+}
+
+/* Há quanto tempo o agente fez a última coisa, na linha da tarefa: "Sem tarefa agora · há 21 h". */
+.ui-agent__task[data-cv-age]::after {
+  content: ' · ' attr(data-cv-age);
+  color: var(--ui-faint);
+}
+
+/* ------------------------------------------------------------------ painel do agente */
+.cv-link {
+  color: var(--ui-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cv-link:hover {
+  filter: brightness(1.2);
+}
+
+/* Endereço de fora na janela de conversa: o texto é o endereço inteiro, que pode quebrar em qualquer ponto. */
+.cv-link--ext {
+  overflow-wrap: anywhere;
+}
+
+.cv-link--alert {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffd08f;
+}
+
+.ui-alert.cv-error {
+  background: rgba(255, 107, 107, 0.12);
+  border-color: rgba(255, 107, 107, 0.5);
+  color: #ffd6d2;
+}
+
+.cv-error .ui-alert__icon,
+.cv-error .ui-alert__title {
+  color: var(--lv-crit);
+}
+
+.cv-error .ui-alert__text {
+  max-height: 9.5em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  scrollbar-width: thin;
+}
+
+.cv-error__meta {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: #e9b3ad;
+}
+
+.cv-tok {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-tok th {
+  padding: 4px 0 4px 8px;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--ui-muted);
+}
+
+.cv-tok thead th {
+  font-size: 11px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.cv-tok tbody th {
+  padding-left: 0;
+  text-align: left;
+}
+
+.cv-tok td {
+  padding: 4px 0 4px 8px;
+  font-weight: 500;
+  text-align: right;
+}
+
+.cv-tok__note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ui-muted);
+}
+
+/* Reprodução da linha do tempo (0.8.0): a nota logo depois do "Conversar" desligado. */
+.cv-replay-note {
+  margin: -4px 0 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-muted);
+}
+
+/* ------------------------------------------------------------------ janela "Vida social", ao lado da atividade
+   A posição (left) e a largura vêm do JavaScript (clipville/ui.ts): dependem do que sobra ao lado da atividade. */
+.cv-social {
+  position: fixed;
+  z-index: 15;
+  bottom: calc(var(--gap) + env(safe-area-inset-bottom, 0px));
+  height: var(--feed-head);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition:
+    height 0.3s var(--ease),
+    left 0.32s var(--ease),
+    width 0.32s var(--ease);
+}
+
+.has-feed .cv-social {
+  height: var(--feed-h);
+}
+
+.cv-social__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cv-social__row {
+  display: grid;
+  grid-template-columns: 38px 20px minmax(0, 76px) 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px 0 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  text-align: left;
+  transition: background-color 0.12s;
+}
+
+.cv-social__row:hover {
+  background: var(--ui-bg-hover);
+}
+
+/* ------------------------------------------------------------------ login vencido */
+.cv-banner {
+  z-index: 47;
+}
+
+.cv-banner .ui-btn {
+  flex: none;
+}
+
+/* Com o login vencido, o aviso comum de "sem conexão" não ajuda: fica só o de recarregar. */
+.cv-login-expired .ui-banner:not(.cv-banner):not(.ui-banner--update) {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------ ajuda */
+.cv-help__credits {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.cv-help__brand {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 6px;
+}
+
+/* ------------------------------------------------------------------ cartão de resposta (etapa 2)
+   Usa os estilos do cartão de permissão do Habblaud (ui-perm); aqui só o que ele não tem. */
+.cv-card__body {
+  margin-top: 9px;
+  max-height: 46vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.cv-md {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.cv-md > * + * {
+  margin-top: 6px;
+}
+
+.cv-md ul,
+.cv-md ol,
+.cv-card__risks {
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* O Habblaud tira o marcador de toda lista; aqui ele volta, senão o item parece só um parágrafo recuado. */
+.cv-md ul,
+.cv-card__risks {
+  list-style: disc;
+}
+
+.cv-md ol {
+  list-style: decimal;
+}
+
+.cv-md li + li,
+.cv-card__risks li + li {
+  margin-top: 3px;
+}
+
+.cv-md code {
+  font: 11.5px/1.4 var(--font-mono);
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.cv-md blockquote {
+  margin: 0;
+  padding-left: 9px;
+  border-left: 2px solid rgba(255, 181, 71, 0.5);
+  opacity: 0.85;
+}
+
+.cv-md hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 181, 71, 0.3);
+}
+
+.cv-card__label {
+  margin: 10px 0 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 226, 181, 0.72);
+}
+
+.cv-card__risks,
+.cv-card__text {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.cv-card__details {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.cv-card__details summary {
+  cursor: pointer;
+  color: rgba(255, 226, 181, 0.85);
+}
+
+.cv-card__page {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cv-card__seen {
+  color: #7be0a4;
+  font-weight: 700;
+}
+
+.cv-card__optional {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.cv-card__answer {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+}
+
+.cv-card__formlabel {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Trava (agente pausado, pedido que só o Paperclip responde): o aviso fica em destaque. */
+.ui-perm__note.cv-card__block {
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffd08f;
+}
+
+.cv-card__link {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #ffd08f;
+}
+
+/* A janela da página do pedido: quase a tela toda, com a página em fundo branco. */
+.ui-dialog.cv-viewer {
+  width: min(1240px, calc(100vw - 32px));
+  height: min(90vh, 1100px);
+  max-height: none;
+}
+
+.cv-viewer__note {
+  margin: 0;
+  padding: 8px 22px;
+  font-size: 12px;
+  color: var(--ui-muted);
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.cv-viewer__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cv-viewer__msg {
+  margin: 0;
+  padding: 18px 22px;
+  font-size: 13px;
+}
+
+.cv-viewer__frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0 0 14px 14px;
+  background: #fff;
+}
+
+/* ------------------------------------------------------------------ configurar o escritório (0.6.0) */
+.ui-dialog.cv-office {
+  width: min(860px, calc(100vw - 32px));
+  height: min(86vh, 780px);
+}
+
+.cv-office__readonly,
+.cv-office__conflict {
+  margin: 0;
+  padding: 9px 22px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.cv-office__readonly {
+  color: #ffd79a;
+  background: rgba(255, 181, 71, 0.08);
+}
+
+.cv-office__conflict {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #ffb3b3;
+  background: rgba(255, 107, 107, 0.09);
+}
+
+.cv-office__conflict[hidden],
+.cv-office__readonly[hidden],
+.cv-office__confirm[hidden] {
+  display: none;
+}
+
+.cv-office__tabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px 18px 0;
+  border-bottom: 1px solid var(--ui-line);
+  overflow-x: auto;
+}
+
+.cv-office__tab {
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  color: var(--ui-muted);
+  font: 500 13px/1.2 var(--font-px);
+  white-space: nowrap;
+}
+
+.cv-office__tab:hover {
+  color: var(--ui-text);
+  background: var(--ui-bg-hover);
+}
+
+.cv-office__tab[aria-selected='true'] {
+  color: var(--ui-text);
+  background: var(--ui-bg-soft);
+  border-color: var(--ui-line-strong);
+  box-shadow: inset 0 2px 0 var(--ui-accent);
+}
+
+.cv-office__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 22px 20px;
+}
+
+.cv-office__body:focus {
+  outline: none;
+}
+
+.cv-office__lead {
+  margin: 0 0 12px;
+  color: #c9d1e2;
+  font-size: 13px;
+  max-width: 72ch;
+}
+
+.cv-office__lead.is-error {
+  color: #ffb3b3;
+}
+
+.cv-office__hint {
+  margin: 6px 0 0;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.cv-office__error {
+  margin: 4px 0 0;
+  color: #ff9b9b;
+  font-size: 12px;
+}
+
+.cv-office__error[hidden] {
+  display: none;
+}
+
+.cv-office__input,
+.cv-office__select {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 30px;
+  padding: 4px 8px;
+  border: 1px solid #52617b;
+  border-radius: 5px;
+  color: #eaf0fa;
+  background: #111a29;
+  font: inherit;
+  font-size: 13px;
+}
+
+.cv-office__input.is-invalid {
+  border-color: rgba(255, 107, 107, 0.7);
+}
+
+.cv-office :focus-visible {
+  outline: 2px solid #abc8ff;
+  outline-offset: 1px;
+}
+
+.cv-office input:disabled,
+.cv-office select:disabled,
+.cv-office button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Salas */
+.cv-office__rooms,
+.cv-office__agents,
+.cv-office__accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cv-office__room {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-bg-soft);
+}
+
+.cv-office__room.is-general {
+  grid-template-columns: minmax(0, 1fr);
+  border-style: dashed;
+}
+
+.cv-office__room > .cv-office__error,
+.cv-office__room > .cv-office__hint {
+  grid-column: 1 / -1;
+}
+
+.cv-office__room-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cv-office__room-name {
+  flex: 1 1 auto;
+  max-width: 360px;
+}
+
+.cv-office__count {
+  flex: none;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.cv-office__room-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cv-office__new {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cv-office__new .cv-office__input {
+  flex: 0 1 360px;
+}
+
+/* Agentes */
+.cv-office__set {
+  margin-bottom: 8px;
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.cv-office__agent {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-bg-soft);
+}
+
+.cv-office__agent.is-hidden {
+  opacity: 0.7;
+  border-style: dashed;
+}
+
+.cv-office__agent-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 6px;
+}
+
+.cv-office__agent-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+}
+
+.cv-office__tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 4px;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.cv-office__agent-fields,
+.cv-office__acc-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+}
+
+.cv-office__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cv-office__field .cv-office__select {
+  width: 200px;
+  max-width: 100%;
+}
+
+.cv-office__agent-fields .cv-office__field:nth-child(2) .cv-office__input {
+  width: 240px;
+  max-width: 100%;
+}
+
+.cv-office__field--grow {
+  flex: 1 1 240px;
+}
+
+.cv-office__field-label {
+  color: var(--ui-muted);
+  font-size: 11.5px;
+}
+
+.cv-office__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  font-size: 12.5px;
+}
+
+/* Contas de IA */
+.cv-office__account {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-bg-soft);
+}
+
+.cv-office__acc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 6px;
+}
+
+.cv-office__acc-name {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-office__acc-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.cv-office__short {
+  width: 56px;
+  text-align: center;
+}
+
+.cv-office__color {
+  width: 48px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid #52617b;
+  border-radius: 5px;
+  background: #111a29;
+}
+
+/* Avançado */
+.cv-office__adv {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.cv-office__adv .ui-btn {
+  justify-content: center;
+}
+
+.cv-office__adv .cv-office__hint {
+  margin: 0;
+}
+
+.cv-office__import {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(124, 200, 255, 0.4);
+  border-radius: 8px;
+  background: var(--ui-accent-soft);
+  font-size: 12.5px;
+}
+
+.cv-office__import p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.cv-office__import-warn {
+  color: #ffd79a;
+  font-weight: 600;
+}
+
+.cv-office__file-only {
+  margin-top: 14px;
+  max-width: 76ch;
+}
+
+/* Rodapé: mensagem, pergunta de confirmação, Descartar e Salvar */
+.cv-office__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 22px 12px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.cv-office__msg {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  color: #c0cee6;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.cv-office__msg.is-ok {
+  color: #9be3b5;
+}
+
+.cv-office__msg.is-warn {
+  color: #ffd79a;
+}
+
+.cv-office__msg.is-error {
+  color: #ff9b9b;
+}
+
+.cv-office__confirm {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 181, 71, 0.45);
+  border-radius: 8px;
+  background: rgba(255, 181, 71, 0.08);
+}
+
+.cv-office__confirm-text {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.cv-office__confirm-actions,
+.cv-office__actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.cv-office__save {
+  background: #2f7fd1;
+  border-color: #58a6f2;
+  color: #fff;
+}
+
+.cv-office__save:hover:not(:disabled) {
+  background: #3a8ee3;
+}
+
+/* O aviso azul do Clipville (escritório reorganizado, agente novo) */
+.cv-info {
+  z-index: 46;
+}
+
+.cv-info .ui-banner__text {
+  min-width: 0;
+}
+
+.cv-info__actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .cv-office__adv {
+    grid-template-columns: 1fr;
+  }
+
+  .cv-office__room {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cv-office__foot {
+    padding-inline: 14px;
+  }
+
+  .cv-office__body {
+    padding-inline: 14px;
+  }
+}
+
+/* Editor do boneco (etapa 4): "Feminino" e "Masculino" no lugar do campo de nome, ao lado do "Sortear". */
+.ui-char__look .ui-seg__opt {
+  padding: 0 10px;
+  white-space: nowrap;
+}

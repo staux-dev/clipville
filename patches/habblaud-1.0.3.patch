@@ -1,0 +1,1345 @@
+diff --git a/client/index.html b/client/index.html
+index de8179a..fad845f 100644
+--- a/client/index.html
++++ b/client/index.html
+@@ -5,31 +5,31 @@
+     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+     <meta name="color-scheme" content="dark" />
+     <meta name="theme-color" content="#12151d" />
+-    <meta name="description" content="Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo." />
+-    <title>Habblaud</title>
++    <meta name="description" content="Escritório virtual em pixel art que mostra, em tempo real, o que os agentes do Paperclip estão fazendo." />
++    <title>Clipville</title>
+     <!-- Prévia ao compartilhar o link (Open Graph / Twitter). -->
+     <meta property="og:type" content="website" />
+-    <meta property="og:site_name" content="Habblaud" />
+-    <meta property="og:title" content="Habblaud" />
+-    <meta property="og:description" content="Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo." />
++    <meta property="og:site_name" content="Clipville" />
++    <meta property="og:title" content="Clipville" />
++    <meta property="og:description" content="Escritório virtual em pixel art que mostra, em tempo real, o que os agentes do Paperclip estão fazendo." />
+     <meta property="og:locale" content="pt_BR" />
+-    <meta property="og:image" content="/assets/og-image.png" />
++    <meta property="og:image" content="./assets/og-image.png" />
+     <meta property="og:image:type" content="image/png" />
+     <meta property="og:image:width" content="1200" />
+     <meta property="og:image:height" content="630" />
+-    <meta property="og:image:alt" content="O escritório do Habblaud em pixel art, com salas de projeto e agentes trabalhando." />
++    <meta property="og:image:alt" content="O escritório do Clipville em pixel art, com as salas e os agentes do Paperclip trabalhando." />
+     <meta name="twitter:card" content="summary_large_image" />
+-    <meta name="twitter:title" content="Habblaud" />
+-    <meta name="twitter:description" content="Escritório virtual em pixel art que mostra, em tempo real, o que seus agentes do Claude Code estão fazendo." />
+-    <meta name="twitter:image" content="/assets/og-image.png" />
+-    <link rel="icon" href="/assets/brand/favicon-32.png" type="image/png" sizes="32x32" />
+-    <link rel="icon" href="/assets/brand/favicon-16.png" type="image/png" sizes="16x16" />
+-    <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
++    <meta name="twitter:title" content="Clipville" />
++    <meta name="twitter:description" content="Escritório virtual em pixel art que mostra, em tempo real, o que os agentes do Paperclip estão fazendo." />
++    <meta name="twitter:image" content="./assets/og-image.png" />
++    <link rel="icon" href="./assets/brand/favicon-32.png" type="image/png" sizes="32x32" />
++    <link rel="icon" href="./assets/brand/favicon-16.png" type="image/png" sizes="16x16" />
++    <link rel="apple-touch-icon" href="./assets/brand/apple-touch-icon.png" />
+     <!-- App na Tela de Início (celular): tela cheia, ícone e nome. -->
+-    <link rel="manifest" href="/manifest.webmanifest" />
++    <link rel="manifest" href="./manifest.webmanifest" />
+     <meta name="apple-mobile-web-app-capable" content="yes" />
+     <meta name="mobile-web-app-capable" content="yes" />
+-    <meta name="apple-mobile-web-app-title" content="Habblaud" />
++    <meta name="apple-mobile-web-app-title" content="Clipville" />
+     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+     <style>
+       html, body { margin: 0; height: 100%; overflow: hidden; background: #12151d; }
+diff --git a/client/public/manifest.webmanifest b/client/public/manifest.webmanifest
+index d7d1411..9a08749 100644
+--- a/client/public/manifest.webmanifest
++++ b/client/public/manifest.webmanifest
+@@ -1,17 +1,17 @@
+ {
+-  "name": "Habblaud",
+-  "short_name": "Habblaud",
++  "name": "Clipville",
++  "short_name": "Clipville",
+   "description": "O escritório dos seus agentes: quem trabalha, quem precisa de você e o que foi entregue.",
+   "lang": "pt-BR",
+-  "start_url": "/?app=1",
+-  "scope": "/",
++  "start_url": "./",
++  "scope": "./",
+   "display": "standalone",
+   "orientation": "any",
+   "background_color": "#12151d",
+   "theme_color": "#12151d",
+   "icons": [
+-    { "src": "/assets/brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+-    { "src": "/assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+-    { "src": "/assets/brand/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
++    { "src": "./assets/brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
++    { "src": "./assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
++    { "src": "./assets/brand/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+   ]
+ }
+diff --git a/client/src/art/api.ts b/client/src/art/api.ts
+index 736604d..98372bf 100644
+--- a/client/src/art/api.ts
++++ b/client/src/art/api.ts
+@@ -72,7 +72,7 @@ export type HairStyle =
+ 
+ export type TopStyle = 'tshirt' | 'hoodie' | 'shirt_tie' | 'sweater' | 'jacket' | 'blouse' | 'polo';
+ 
+-export type Accessory = 'none' | 'glasses' | 'sunglasses' | 'headphones' | 'cap' | 'beanie' | 'earrings' | 'bow';
++export type Accessory = 'none' | 'glasses' | 'sunglasses' | 'headphones' | 'cap' | 'beanie' | 'earrings' | 'bow' | 'wizard_hat' | 'helmet' | 'hood' | 'crown';
+ 
+ export interface Appearance {
+   skin: string;
+@@ -90,7 +90,7 @@ export interface Appearance {
+   lanyard: string | null;
+   look: 'f' | 'm';
+   /** (Opcional, aditivo) Barba/bigode — só sorteado para look 'm'. Ausente = sem pelos faciais. */
+-  facialHair?: 'none' | 'stubble' | 'beard' | 'mustache' | 'goatee';
++  facialHair?: 'none' | 'stubble' | 'beard' | 'mustache' | 'goatee' | 'long_beard';
+   /** (Opcional, aditivo) Parte de baixo da roupa. Ausente = calça. */
+   bottomStyle?: 'pants' | 'shorts' | 'skirt';
+ }
+diff --git a/client/src/art/character/appearance.ts b/client/src/art/character/appearance.ts
+index 6c99bee..1dabb0d 100644
+--- a/client/src/art/character/appearance.ts
++++ b/client/src/art/character/appearance.ts
+@@ -78,15 +78,18 @@ export function editorOptions(a: Appearance): EditorOptions {
+ 
+ const TALL_HAIR: readonly string[] = ['afro', 'bun', 'mohawk', 'pigtails'];
+ const SHORT_HAIR: readonly string[] = ['bald', 'buzz'];
++/** Clipville 0.7.1: as peças novas cobrem o alto da cabeça, como o boné e o gorro. */
++const HEAD_PIECES: readonly string[] = ['wizard_hat', 'helmet', 'hood', 'crown'];
+ 
+ /** Combinação que o sorteio evita (o editor desabilita a opção): devolve o motivo, ou undefined se pode. */
+ export function editorConflict(a: Appearance, key: PartKey, value: string): string | undefined {
+   if (key === 'accessory') {
+-    if ((value === 'cap' || value === 'beanie') && TALL_HAIR.includes(a.hairStyle)) return tr('Não combina com este cabelo');
++    if ((value === 'cap' || value === 'beanie' || HEAD_PIECES.includes(value)) && TALL_HAIR.includes(a.hairStyle)) return tr('Não combina com este cabelo');
+     if (value === 'bow' && SHORT_HAIR.includes(a.hairStyle)) return tr('Não combina com este cabelo');
+   }
+   if (key === 'hairStyle') {
+     if ((a.accessory === 'cap' || a.accessory === 'beanie') && TALL_HAIR.includes(value)) return tr('Não combina com o boné ou o gorro');
++    if (HEAD_PIECES.includes(a.accessory) && TALL_HAIR.includes(value)) return tr('Não combina com o acessório escolhido');
+     if (a.accessory === 'bow' && SHORT_HAIR.includes(value)) return tr('Não combina com o laço');
+   }
+   return undefined;
+diff --git a/client/src/art/character/render.ts b/client/src/art/character/render.ts
+index 4b9d89d..18f7296 100644
+--- a/client/src/art/character/render.ts
++++ b/client/src/art/character/render.ts
+@@ -709,6 +709,16 @@ function drawFacialHair(dc: Dc): void {
+       put(5, 13, c);
+       put(8, 13, cd);
+       for (let cx = 5; cx <= 8; cx++) put(cx, 14, cx > 6 ? cd : c);
++    } else if (style === 'long_beard') {
++      // Clipville 0.7.1: a barba cheia, mais larga no queixo, e uma ponta que desce pelo peito até a linha 19.
++      for (const cx of [1, 12]) for (const cy of [10, 11]) put(cx, cy, cd);
++      for (let cx = 1; cx <= 12; cx++) put(cx, 12, cx > 9 ? cd : c);
++      for (let cx = 2; cx <= 11; cx++) if (cx < 6 || cx > 7) put(cx, 13, cx > 9 ? cd : c);
++      put(5, 12, p.hair.dk);
++      put(8, 12, p.hair.dk);
++      const rows: [number, number, number][] = [[14, 2, 11], [15, 3, 10], [16, 3, 10], [17, 4, 9], [18, 5, 8], [19, 6, 7]];
++      for (const [cy, x0, x1] of rows) for (let cx = x0; cx <= x1; cx++) put(cx, cy, cx > 8 ? cd : c);
++      for (const [cx, cy] of [[4, 14], [5, 16], [7, 15], [6, 18]]) put(cx, cy, p.hair.lt);
+     }
+   } else {
+     if (style === 'beard' || style === 'stubble') {
+@@ -724,6 +734,13 @@ function drawFacialHair(dc: Dc): void {
+       put(1, 13, c);
+       put(2, 14, c);
+       put(3, 14, cd);
++    } else if (style === 'long_beard') {
++      for (const cy of [10, 11]) put(7, cy, cd);
++      for (let cx = 1; cx <= 8; cx++) put(cx, 12, c);
++      for (let cx = 1; cx <= 8; cx++) if (cx !== 2) put(cx, 13, cx > 5 ? cd : c);
++      const rows: [number, number, number][] = [[14, 1, 8], [15, 1, 6], [16, 1, 6], [17, 2, 5], [18, 2, 4], [19, 3, 3]];
++      for (const [cy, x0, x1] of rows) for (let cx = x0; cx <= x1; cx++) put(cx, cy, cx > 4 ? cd : c);
++      for (const [cx, cy] of [[2, 15], [3, 17]]) put(cx, cy, p.hair.lt);
+     }
+   }
+ }
+@@ -855,6 +872,59 @@ function drawAccessory(dc: Dc): void {
+       else b.stamp(rows, ox + 7, oy + 1, pal);
+       break;
+     }
++    case 'wizard_hat': {
++      // Clipville 0.7.1: chapéu de mago. Cone com a ponta dobrada, faixa escura e aba que passa um ponto de cada lado
++      // da cabeça. A ponta chega à linha -2, o mesmo limite do chapéu de bruxa das fantasias.
++      const pal = { o: it.base, h: it.lt, H: it.hi, d: it.dk, g: it.dd };
++      const rows =
++        v === 'side'
++          ? ['..........dd..', '.........od...', '........ohd...', '.......ohhd...', '.....oohHhod..', '...oohhhhoood.', '..ohhHhhhoood.', '.gggggggggggg.']
++          : ['........dd....', '.......od.....', '......ohd.....', '.....ohhod....', '....ohHhood...', '..oohhhhoooo..', '.ohhHhhhooood.', '.gggggggggggg.'];
++      b.stamp(rows, ox, oy - 2, pal, v === 'up');
++      b.stamp(['bbbbbbbbbbbbbbbb'], ox - 1, oy + 6, { b: it.dk });
++      break;
++    }
++    case 'helmet': {
++      // Clipville 0.7.1: elmo. Domo de metal com aro rebitado e, de frente e de lado, a proteção do nariz.
++      const rows = ['....oooooo....', '..oohhHhoooo..', '.ohhHHhhooood.', '.ohhhhhoooood.', '.ohhhhooooodd.', 'rrrrrrrrrrrrrr'];
++      b.stamp(rows, ox, oy + 1, { o: it.base, h: it.lt, H: it.hi, d: it.dk, r: it.dd }, v === 'up');
++      for (let cx = 1; cx <= 12; cx += 3) put(cx, 6, it.lt);
++      if (v === 'down') {
++        for (const cy of [7, 8]) {
++          put(6, cy, it.lt);
++          put(7, cy, it.dk);
++        }
++        put(6, 9, it.dk);
++        put(7, 9, it.dd);
++      } else if (v === 'side') {
++        put(1, 7, it.lt);
++        put(1, 8, it.base);
++        put(1, 9, it.dk);
++      }
++      break;
++    }
++    case 'hood': {
++      // Clipville 0.7.1: capuz. Cobre o alto e os lados da cabeça e deixa o rosto à mostra (de costas, cobre tudo).
++      const pal = { o: it.base, h: it.lt, H: it.hi, d: it.dk, D: it.dd };
++      const top = ['....oooooo....', '..oohhhhoooo..', '.ohhHhhhooood.', 'ohhhoooooooodd'];
++      const rows =
++        v === 'down'
++          ? [...top, 'ohDDDDDDDDDDdd', 'oh..........dd', 'oh..........dd', 'oh..........dd', 'o............d', 'o............d', 'oh..........dd', 'oh..........dd', '.oh........dd.']
++          : v === 'up'
++            ? [...top, ...Array.from({ length: 8 }, () => 'oooooooooooodd'), '.oooooooooodd.', '..oooooooodd..']
++            : [
++                '....oooooo....', '..oohhhhoooo..', '.ohhHhhhooood.', '.ohhhoooooood.', '.oDDDooooooodd', '.o...ooooooodd',
++                '.....ooooooodd', '.....ooooooodd', '......oooooodd', '......oooooodd', '......ooooodd.', '.....ooooodd..', '....ooooodd...',
++              ];
++      b.stamp(rows, ox, oy + 2, pal);
++      break;
++    }
++    case 'crown': {
++      // Clipville 0.7.1: coroa de três pontas, com duas pedras vermelhas no aro.
++      const rows = ['......HH......', '..H...hh...H..', '..oh..oo..od..', '..ohhhoooodd..', '..dddgddgddd..'];
++      b.stamp(rows, ox, oy, { o: it.base, h: it.lt, H: it.hi, d: it.dk, g: '#e2604f' }, v === 'up');
++      break;
++    }
+     case 'none':
+       break;
+   }
+diff --git a/client/src/main.ts b/client/src/main.ts
+index d090c7d..a48fd8a 100644
+--- a/client/src/main.ts
++++ b/client/src/main.ts
+@@ -1,9 +1,11 @@
++import './clipville/adapter';
+ // Ponto de entrada do cliente: primeiro o dicionário do idioma ativo (só ele vai para o navegador), depois o app
+ // (client/src/app.ts), porque vários módulos chamam tr() ao carregar. Se o dicionário não carregar, fica em português.
+ import { getLocale, registerDictionary, type Locale } from '../../shared/i18n';
+ 
+ const LOADERS: Partial<Record<Locale, () => Promise<Readonly<Record<string, string>>>>> = {
+-  en: () => import('../../shared/locales/en').then((m) => m.EN),
++  // Clipville: os textos do Clipville em inglês (clipville/locale-en.ts) entram junto com os do Habblaud.
++  en: () => Promise.all([import('../../shared/locales/en'), import('./clipville/locale-en')]).then(([m, c]) => ({ ...m.EN, ...c.CLIPVILLE_EN })),
+   es: () => import('../../shared/locales/es').then((m) => m.ES),
+   fr: () => import('../../shared/locales/fr').then((m) => m.FR),
+ };
+diff --git a/client/src/net/store.ts b/client/src/net/store.ts
+index eb16934..1acf44d 100644
+--- a/client/src/net/store.ts
++++ b/client/src/net/store.ts
+@@ -273,7 +273,7 @@ export class OfficeStore {
+    * Grava o personagem do projeto (PUT /api/agents/:id/character). Devolve undefined se deu certo, ou a mensagem de
+    * erro (nome em uso, acesso que não é local...).
+    */
+-  async saveCharacter(id: string, body: { name: string; seed: number; parts: AppearanceParts }): Promise<string | undefined> {
++  async saveCharacter(id: string, body: { name: string; seed: number; look?: 'f' | 'm'; parts: AppearanceParts }): Promise<string | undefined> {
+     return this.characterRequest(id, 'PUT', body);
+   }
+ 
+diff --git a/client/src/ui/character-editor.ts b/client/src/ui/character-editor.ts
+index dae89d6..e6f7328 100644
+--- a/client/src/ui/character-editor.ts
++++ b/client/src/ui/character-editor.ts
+@@ -1,7 +1,9 @@
+ // Editor do personagem na gaveta do agente: nome, "Sortear" e as peças (pele, cabelo, roupa...) com prévia de corpo
+ // inteiro (appearance-fields.ts, o mesmo do personagem do Habblaud World). "Salvar" grava o personagem do projeto (a
+ // sala) no servidor; as regras puras (quando aparece, rótulos, o que vai em `parts`) estão em character-model.ts.
+-import { NAME_MAX } from '../../../shared/appearance';
++// Clipville (etapa 4): o boneco é do agente do Paperclip e vale para todos. Sem o campo de nome (o nome é o do
++// Paperclip), com "Feminino" e "Masculino" ao lado do "Sortear", e o lápis só para quem pode mudar o escritório (dono
++// ou administrador). A gravação passa pela ponte (clipville/adapter.ts), que manda o boneco ao processo de fundo.
+ import type { AgentInfo } from '../../../shared/types';
+ import { appearanceFromSeed } from '../art';
+ import type { Appearance } from '../art/api';
+@@ -10,8 +12,8 @@ import { canEditCharacter, changedParts } from './character-model';
+ import type { UiContext } from './context';
+ import { h, iconButton, setAttr, setHidden, setText } from './dom';
+ import { ICONS } from './icons';
+-import { access } from '../net/access';
+ import { tr } from '../../../shared/i18n';
++import { clipvilleNotify, clipvilleState } from '../clipville/adapter';
+ 
+ function randomSeed(): number {
+   return crypto.getRandomValues(new Uint32Array(1))[0];
+@@ -32,7 +34,8 @@ export class CharacterEditor {
+   /** Aparência sorteada pela seed (sem peças): o que não mudar não vai em `parts`. */
+   private base: Appearance | null = null;
+   private readonly fields = new AppearanceFields();
+-  private readonly nameInput: HTMLInputElement;
++  /** Clipville: "Feminino" e "Masculino", o jeito do sorteio (no lugar do campo de nome). */
++  private readonly lookBtns: Record<'f' | 'm', HTMLButtonElement>;
+   private readonly error: HTMLElement;
+   private readonly saveBtn: HTMLButtonElement;
+   private readonly resetBtn: HTMLButtonElement;
+@@ -42,7 +45,27 @@ export class CharacterEditor {
+     setAttr(this.button, 'aria-expanded', 'false');
+     this.button.hidden = true;
+ 
+-    this.nameInput = h('input', { class: 'ui-char__name', type: 'text', attrs: { maxlength: NAME_MAX, autocomplete: 'off', spellcheck: 'false' } });
++    const lookOpt = (look: 'f' | 'm', text: string): HTMLButtonElement => {
++      const b = h('button', { class: 'ui-seg__opt', type: 'button', role: 'radio', text, attrs: { 'aria-checked': 'false' } });
++      b.addEventListener('click', () => this.setLook(look));
++      b.addEventListener('keydown', (e) => {
++        // Setas trocam a opção (padrão de radiogroup, como nas Configurações).
++        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
++        e.preventDefault();
++        e.stopPropagation();
++        const other = look === 'f' ? 'm' : 'f';
++        this.setLook(other);
++        this.lookBtns[other].focus();
++      });
++      return b;
++    };
++    this.lookBtns = { f: lookOpt('f', tr('Feminino')), m: lookOpt('m', tr('Masculino')) };
++    const lookGroup = h(
++      'div',
++      { class: 'ui-seg ui-char__look', role: 'radiogroup', title: tr('Muda o que o Sortear tira. Qualquer peça continua podendo ser escolhida à mão.'), attrs: { 'aria-label': tr('Jeito do sorteio') } },
++      this.lookBtns.f,
++      this.lookBtns.m,
++    );
+     const roll = h('button', { class: 'ui-btn ui-btn--sm', type: 'button', text: tr('Sortear'), title: tr('Sortear outra aparência (desfaz as peças escolhidas)'), on: { click: () => this.roll() } });
+     this.error = h('p', { class: 'ui-char__error', role: 'alert', hidden: true });
+     this.saveBtn = h('button', { class: 'ui-btn ui-btn--primary', type: 'button', text: tr('Salvar'), on: { click: () => void this.save() } });
+@@ -51,13 +74,8 @@ export class CharacterEditor {
+     this.el = h(
+       'section',
+       { class: 'ui-char', hidden: true, attrs: { 'aria-label': tr('Editar personagem') }, on: { keydown: (ev) => this.onKey(ev) } },
+-      h(
+-        'div',
+-        { class: 'ui-char__top' },
+-        this.fields.preview,
+-        h('div', { class: 'ui-char__head' }, h('label', { class: 'ui-char__label' }, h('span', { text: tr('Nome') }), this.nameInput), roll),
+-      ),
+-      h('p', { class: 'ui-muted ui-small', text: tr('Vale para o projeto: a próxima sessão nesta sala chega com este personagem.') }),
++      h('div', { class: 'ui-char__top' }, this.fields.preview, h('div', { class: 'ui-char__head' }, lookGroup, roll)),
++      h('p', { class: 'ui-muted ui-small', text: tr('Vale para todos: quem abrir este escritório vê o agente com este boneco.') }),
+       this.fields.groups,
+       this.error,
+       h('div', { class: 'ui-char__actions' }, this.saveBtn, cancel, this.resetBtn),
+@@ -75,8 +93,10 @@ export class CharacterEditor {
+     const store = this.ctx.store;
+     const allowed = canEditCharacter(a, {
+       live,
+-      terminal: !!store.snapshot?.meta.terminal,
+-      local: access().local,
++      // Clipville: não há terminal nem acesso local. Muda o boneco quem pode mudar o escritório (a trava de verdade é a
++      // do processo de fundo da extensão).
++      terminal: clipvilleState.canConfigure,
++      local: true,
+       replaying: store.replaying,
+       mock: store.mock,
+     });
+@@ -95,7 +115,6 @@ export class CharacterEditor {
+     this.seed = a.seed;
+     this.look = a.look;
+     this.base = appearanceFromSeed(a.seed, { look: a.look });
+-    this.nameInput.value = a.name;
+     this.confirmingReset = false;
+     setText(this.resetBtn, tr('Voltar ao sorteio'));
+     setHidden(this.resetBtn, !a.custom);
+@@ -104,8 +123,30 @@ export class CharacterEditor {
+     setHidden(this.el, false);
+     setAttr(this.button, 'aria-expanded', 'true');
+     this.fields.set({ ...this.base, ...a.parts });
+-    this.nameInput.focus();
+-    this.nameInput.select();
++    this.renderLook();
++    this.lookBtns[this.look].focus();
++  }
++
++  /**
++   * Clipville: "Feminino" ou "Masculino". Recalcula o sorteio da mesma semente com o outro jeito e redesenha com as
++   * peças que a pessoa já escolheu à mão por cima: a troca não desfaz o que foi escolhido.
++   */
++  private setLook(look: 'f' | 'm'): void {
++    if (!this.editing || !this.base || look === this.look) return;
++    const draft = this.fields.value;
++    const chosen = draft ? changedParts(this.base, draft) : {};
++    this.look = look;
++    this.base = appearanceFromSeed(this.seed, { look });
++    this.fields.set({ ...this.base, ...chosen });
++    this.renderLook();
++  }
++
++  private renderLook(): void {
++    for (const look of ['f', 'm'] as const) {
++      const on = look === this.look;
++      setAttr(this.lookBtns[look], 'aria-checked', String(on));
++      this.lookBtns[look].tabIndex = on ? 0 : -1;
++    }
+   }
+ 
+   /** Fecha o editor e descarta o rascunho (também quando a gaveta fecha ou sai do agente). */
+@@ -132,20 +173,21 @@ export class CharacterEditor {
+   private async save(): Promise<void> {
+     const draft = this.fields.value;
+     if (this.busy || !this.base || !draft) return;
+-    const name = this.nameInput.value.trim();
+-    if (!name) return this.showError(tr('Dê um nome ao personagem.'));
+     const id = this.agentId;
++    // Clipville: o nome é o do agente no Paperclip (a ponte não grava nome).
++    const name = this.ctx.agent(id)?.name ?? '';
+     const editId = this.editId;
+     this.busy = true;
+     this.saveBtn.disabled = true;
+-    const err = await this.ctx.store.saveCharacter(id, { name, seed: this.seed, parts: changedParts(this.base, draft) });
++    const err = await this.ctx.store.saveCharacter(id, { name, seed: this.seed, look: this.look, parts: changedParts(this.base, draft) });
+     if (!this.editing || this.agentId !== id || this.editId !== editId) return;
+     this.busy = false;
+     this.saveBtn.disabled = false;
+     if (err) return this.showError(err);
+     this.close();
+     this.button.focus();
+-    this.ctx.announce(tr('Personagem salvo: {0}.', [name]));
++    // Clipville: o aviso aparece na tela (o do Habblaud ia só para o leitor de tela; a área de avisos também é lida).
++    clipvilleNotify('success', `✅ ${tr('Personagem salvo: {0}.', [name])}`);
+   }
+ 
+   private async reset(): Promise<void> {
+@@ -164,22 +206,18 @@ export class CharacterEditor {
+     if (err) return this.showError(err);
+     this.close();
+     this.button.focus();
+-    this.ctx.announce(tr('O personagem voltou ao sorteio.'));
++    clipvilleNotify('success', `✅ ${tr('O personagem voltou ao sorteio.')}`);
+   }
+ 
+   private showError(message: string | null): void {
+     setText(this.error, message ?? '');
+     setHidden(this.error, !message);
+-    if (message) this.nameInput.focus();
+   }
+ 
+   private onKey(ev: KeyboardEvent): void {
+     if (ev.key === 'Escape') {
+       ev.stopPropagation();
+       this.cancel();
+-    } else if (ev.key === 'Enter' && ev.target === this.nameInput) {
+-      ev.preventDefault();
+-      void this.save();
+     }
+   }
+ }
+diff --git a/client/src/ui/character-model.ts b/client/src/ui/character-model.ts
+index ffaf92c..0335b32 100644
+--- a/client/src/ui/character-model.ts
++++ b/client/src/ui/character-model.ts
+@@ -80,7 +80,7 @@ export const EDITOR_GROUPS: readonly { title: string; rows: readonly EditorRow[]
+ const STYLE_LABELS: Partial<Record<PartKey, Readonly<Record<string, string>>>> = {
+   hairStyle: {
+     short: tr('Curto'), buzz: tr('Raspado'), spiky: tr('Espetado'), side_part: tr('Repartido'), curly: tr('Cacheado'), afro: tr('Black power'),
+-    bob: tr('Chanel'), long: tr('Longo'), ponytail: tr('Rabo de cavalo'), bun: tr('Coque'), pigtails: 'Maria-chiquinha', mohawk: tr('Moicano'),
++    bob: tr('Chanel'), long: tr('Longo'), ponytail: tr('Rabo de cavalo'), bun: tr('Coque'), pigtails: tr('Maria-chiquinha'), mohawk: tr('Moicano'),
+     bald: tr('Careca'), wavy: tr('Ondulado'),
+   },
+   topStyle: {
+@@ -90,9 +90,12 @@ const STYLE_LABELS: Partial<Record<PartKey, Readonly<Record<string, string>>>> =
+   bottomStyle: { pants: tr('Calça'), shorts: tr('Bermuda'), skirt: tr('Saia') },
+   accessory: {
+     none: tr('Nenhum'), glasses: tr('Óculos'), sunglasses: tr('Óculos escuros'), headphones: tr('Fone'), cap: tr('Boné'), beanie: tr('Gorro'),
+-    earrings: tr('Brincos'), bow: tr('Laço'),
++    earrings: tr('Brincos'), bow: tr('Laço'), wizard_hat: tr('Chapéu de mago'), helmet: tr('Elmo'), hood: tr('Capuz'), crown: tr('Coroa'),
++  },
++  facialHair: {
++    none: tr('Sem barba'), stubble: tr('Por fazer'), beard: tr('Barba'), mustache: tr('Bigode'), goatee: tr('Cavanhaque'),
++    long_beard: tr('Barba comprida'),
+   },
+-  facialHair: { none: tr('Sem barba'), stubble: tr('Por fazer'), beard: tr('Barba'), mustache: tr('Bigode'), goatee: tr('Cavanhaque') },
+ };
+ 
+ /** Rótulo em português de um estilo (cabelo, roupa, acessório...). */
+diff --git a/client/src/ui/daystats-launcher.ts b/client/src/ui/daystats-launcher.ts
+index b2029b1..abdace7 100644
+--- a/client/src/ui/daystats-launcher.ts
++++ b/client/src/ui/daystats-launcher.ts
+@@ -21,7 +21,7 @@ export class DayLauncher implements UiComponent {
+     private readonly ctx: UiContext,
+     private readonly mount: (el: HTMLElement) => void,
+   ) {
+-    this.button = iconButton(DAY_ICON, tr('Meu dia: para onde foi o tempo (M)'), () => this.toggle());
++    this.button = iconButton(DAY_ICON, tr('Meu dia: para onde foi o tempo (M)'), () => this.toggle(), 'ui-btn-day');
+     this.button.setAttribute('aria-haspopup', 'dialog');
+     if (ctx.store.mock) void this.load();
+   }
+diff --git a/client/src/ui/daystats.ts b/client/src/ui/daystats.ts
+index e0f8228..1efb99c 100644
+--- a/client/src/ui/daystats.ts
++++ b/client/src/ui/daystats.ts
+@@ -45,6 +45,8 @@ import { formatClock } from './format';
+ import { ICONS } from './icons';
+ import { accountProvider } from './provider';
+ import { tr } from '../../../shared/i18n';
++// Clipville: os destaques, a legenda e os cartões de conta do Clipville, quando o dia traz o campo `clipville`.
++import { CV_STATUSES, dayAccountCards, dayExtras, dayTiles, historyCut, type DayTile } from '../clipville/day-extra';
+ 
+ const REFRESH_MS = 30_000;
+ const NOTE =
+@@ -143,6 +145,8 @@ export class DayPanel implements UiComponent {
+   private retry: HTMLButtonElement;
+   private content: HTMLElement;
+   private tip: HTMLElement;
++  /** Clipville: a linha do rodapé quando o histórico é cortado pelas últimas 1.000 rodadas. */
++  private cut = h('p', { class: 'ui-day__note', hidden: true });
+ 
+   /** `button` = o botão "Meu dia" da barra superior (ui/daystats-launcher.ts), que reflete se a janela está aberta. */
+   constructor(
+@@ -175,14 +179,21 @@ export class DayPanel implements UiComponent {
+         h('div', { class: 'ui-day__controls' }, this.select, this.seg),
+         close,
+       ),
+-      h('div', { class: 'ui-day__body' }, this.status, this.content, h('p', { class: 'ui-day__note', text: NOTE })),
++      h('div', { class: 'ui-day__body' }, this.status, this.content, h('p', { class: 'ui-day__note', text: NOTE }), this.cut),
+       this.tip,
+     );
+     // Clique no fundo fecha; o teclado fica dentro da janela (os atalhos do escritório não disparam por baixo).
+     this.el.addEventListener('click', (e) => {
+       if (e.target === this.el) this.close();
+     });
+-    this.el.addEventListener('keydown', (e) => e.stopPropagation());
++    this.el.addEventListener('keydown', (e) => {
++      e.stopPropagation();
++      // Clipville: o M fecha a janela, como abriu (também com o foco na escolha do dia, onde ela começa).
++      if (/^m$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
++        e.preventDefault();
++        this.close();
++      }
++    });
+     this.el.addEventListener('close', () => this.onClosed());
+     this.el.addEventListener('scroll', () => this.hideTip(), true);
+   }
+@@ -311,6 +322,9 @@ export class DayPanel implements UiComponent {
+     const focusKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-focus-key]')?.dataset.focusKey;
+     this.hideTip();
+     this.content.replaceChildren(...this.sections(res));
++    const cut = historyCut(dayExtras(res.stats));
++    setText(this.cut, cut);
++    setHidden(this.cut, !cut);
+     if (focusKey) this.content.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+   }
+ 
+@@ -331,8 +345,11 @@ export class DayPanel implements UiComponent {
+     const stats = res.stats;
+     const clock = (t: number) => formatClock(t, false);
+     const hl = highlights(stats, clock, stats.accounts.some((a) => this.isCodexAccount(a.id) && a.counts.tokensIn + a.counts.tokensOut > 0));
+-    const out: HTMLElement[] = [this.kpis(hl)];
+-    if (isEmptyDay(stats)) {
++    // Clipville: só os estados que existem nele; o dia com uma rodada que não chegou a começar não é vazio.
++    const cv = dayExtras(stats);
++    if (cv) for (const s of TIMED_STATUSES) if (!CV_STATUSES.includes(s)) this.visible.delete(s);
++    const out: HTMLElement[] = [this.kpis(hl, cv ? dayTiles(stats, cv, hl.working) : null)];
++    if (isEmptyDay(stats) && !cv?.runs) {
+       const today = stats.day === res.today;
+       out.push(
+         h('p', {
+@@ -344,7 +361,7 @@ export class DayPanel implements UiComponent {
+       );
+       return out;
+     }
+-    out.push(this.legend());
++    out.push(this.legend(cv ? CV_STATUSES : TIMED_STATUSES));
+     out.push(this.hoursCard(res));
+     out.push(this.roomsCard(roomRows(stats.rooms, this.visible)));
+     out.push(this.waitsCard(waitRows(stats.waits, clock), res));
+@@ -353,7 +370,7 @@ export class DayPanel implements UiComponent {
+   }
+ 
+   // Destaques: o tempo esperando você em evidência, com a maior espera; os demais em blocos menores.
+-  private kpis(hl: ReturnType<typeof highlights>): HTMLElement {
++  private kpis(hl: ReturnType<typeof highlights>, cvTiles: DayTile[] | null): HTMLElement {
+     const swatch = h('span', { class: 'ui-day__swatch is-waiting', attrs: { 'aria-hidden': 'true' } });
+     const hero = h(
+       'div',
+@@ -376,17 +393,21 @@ export class DayPanel implements UiComponent {
+       'section',
+       { class: 'ui-day__kpis', attrs: { 'aria-label': tr('Destaques do dia') } },
+       hero,
+-      tile(tr('Trabalhando'), hl.working, tr('soma do tempo de todos os agentes'), undefined, 'working'),
+-      tile(tr('Sessões'), hl.sessions, hl.subagents),
+-      tile(tr('Pedidos'), hl.prompts, hl.activity),
+-      tile('Tokens', hl.tokens, hl.tokensDetail),
+-      tile(tr('Custo'), hl.cost, hl.costHint, hl.costHint),
++      ...(cvTiles
++        ? cvTiles.map((t) => tile(t.label, t.value, t.sub, t.title, t.status))
++        : [
++            tile(tr('Trabalhando'), hl.working, tr('soma do tempo de todos os agentes'), undefined, 'working'),
++            tile(tr('Sessões'), hl.sessions, hl.subagents),
++            tile(tr('Pedidos'), hl.prompts, hl.activity),
++            tile('Tokens', hl.tokens, hl.tokensDetail),
++            tile(tr('Custo'), hl.cost, hl.costHint, hl.costHint),
++          ]),
+     );
+   }
+ 
+   // Legenda única dos gráficos de status: cada item liga/desliga o status em todos eles (as escalas se refazem).
+-  private legend(): HTMLElement {
+-    const items = TIMED_STATUSES.map((s) => {
++  private legend(statuses: readonly TimedStatus[]): HTMLElement {
++    const items = statuses.map((s) => {
+       const on = this.visible.has(s);
+       return h(
+         'button',
+@@ -530,7 +551,7 @@ export class DayPanel implements UiComponent {
+     }
+     if (c.showTable) {
+       const t = statusTable(rows, (r) => r.name, this.visible);
+-      c.body.append(this.table([tr('Projeto'), ...t.head], t.rows, tr('Tempo de agentes por projeto')));
++      c.body.append(this.table([tr('Sala'), ...t.head], t.rows, tr('Tempo de agentes por projeto')));
+       return c.el;
+     }
+     const list = h('ul', { class: 'ui-day__bars' });
+@@ -610,7 +631,8 @@ export class DayPanel implements UiComponent {
+   // ---------------------------------------------------------------- por conta
+ 
+   private accountsCard(res: DayStatsResponse): HTMLElement {
+-    const cards = accountCards(res.stats.accounts, (id) => this.isCodexAccount(id));
++    const cv = dayExtras(res.stats);
++    const cards = cv ? dayAccountCards(res.stats, cv, (id) => this.isCodexAccount(id)) : accountCards(res.stats.accounts, (id) => this.isCodexAccount(id));
+     const c = this.card('accounts', tr('Por conta'), tr('Cada conta na cor dela, com a fatia do tempo de trabalho do dia'));
+     if (!cards.length) {
+       c.body.append(h('p', { class: 'ui-day__muted', text: tr('Nenhuma conta com tempo neste dia.') }));
+diff --git a/client/src/ui/drawer.ts b/client/src/ui/drawer.ts
+index 0120c9b..d373ae6 100644
+--- a/client/src/ui/drawer.ts
++++ b/client/src/ui/drawer.ts
+@@ -60,6 +60,7 @@ import {
+   updateStatusDot,
+ } from './widgets';
+ import { tr } from '../../../shared/i18n';
++import { ClipvilleAgentPanel } from '../clipville/agent-extra';
+ 
+ /** Itens da linha do tempo mostrados de início; "Mostrar mais" acrescenta outro tanto. */
+ const TIMELINE_STEP = 15;
+@@ -188,6 +189,8 @@ class AgentView {
+   readonly el: HTMLElement;
+   private id = '';
+   private last: AgentInfo | null = null;
++  /** Clipville: botão "Conversar", aviso de erro, tokens por período e o cartão de resposta. */
++  private cv = new ClipvilleAgentPanel();
+   private history: Activity[] = [];
+   private historyReq = 0;
+   /** Sobe ao trocar ao vivo ↔ replay ou ao retroceder: a resposta da geração anterior não entra. */
+@@ -330,7 +333,7 @@ class AgentView {
+       'div',
+       { class: 'ui-alert', role: 'alert', hidden: true },
+       alertIcon,
+-      h('div', {}, h('strong', { class: 'ui-alert__title', text: tr('Precisa de você') }), this.alertText, this.alertQuestions, this.alertAnswerHint),
++      h('div', {}, h('strong', { class: 'ui-alert__title', text: tr('Precisa de você') }), this.alertText, this.alertQuestions, this.alertAnswerHint, this.cv.waitLink),
+     );
+ 
+     // Esperando o shell: caixa de status (com a fase da espera no escritório) e a lista de comandos rodando.
+@@ -361,6 +364,7 @@ class AgentView {
+     this.msgSec.el.classList.add('ui-sec--msg');
+     this.social = new SocialSection(ctx);
+     this.perm = new PermissionCard(ctx);
++    this.cv.attach(ctx);
+ 
+     this.tasksBar = createProgress(tr('Progresso das tarefas'));
+     const tasksList = h('ul', { class: 'ui-tasks' });
+@@ -414,7 +418,9 @@ class AgentView {
+       this.termBtn,
+       this.termWhy,
+       this.alert,
++      this.cv.errorBox,
+       this.perm.el,
++      this.cv.card.el,
+       this.shellBox,
+       this.shellsSec.el,
+       nowSec.el,
+@@ -423,6 +429,7 @@ class AgentView {
+       this.tasksSec.el,
+       this.teamSec.el,
+       this.timelineSec.el,
++      this.cv.tokensSec,
+       statsSec.el,
+       this.codexHint,
+     );
+@@ -504,6 +511,7 @@ class AgentView {
+       return;
+     }
+     setHidden(this.termWhy, true);
++    if (this.cv.chat(this.last, this.termBtn)) return;
+     if (this.ctx.terminals) this.ctx.terminals.toggle(this.id, this.termBtn);
+     else this.terminal.toggle(this.id, this.termBtn);
+   }
+@@ -569,13 +577,16 @@ class AgentView {
+ 
+     // Alerta.
+     const waiting = a.status === 'waiting' && !!live;
+-    this.perm.render(live);
+-    setHidden(this.alert, !waiting || this.perm.visible);
++    // Clipville: o cartão de resposta próprio entra no lugar do cartão de permissão do Habblaud.
++    this.perm.render(live?.clipville ? undefined : live);
++    this.cv.renderCard(live);
++    setHidden(this.alert, !waiting || this.perm.visible || this.cv.cardVisible);
+     if (waiting) {
+       const accName = account?.name ?? a.account;
+       // Codex: "Vá ao Codex (Conta X)"; sem repetir quando a conta já se chama "Codex".
+       const where = codex ? tr('ao Codex{0}', [/codex/i.test(accName) ? '' : ` (${accName})`]) : tr('ao terminal da {0}', [accName]);
+       setText(this.alertText, tr('Vá {0} em {1} para responder{2}', [where, room?.name ?? tr('seu projeto'), a.waitingFor ? `: ${a.waitingFor}` : '.']));
++      this.cv.alert(a, this.alertText);
+     }
+     // Perguntas do AskUserQuestion (só leitura): o Codex não pergunta pelo escritório.
+     const asking = waiting && !codex && a.activity?.kind === 'ask' ? a.activity : undefined;
+@@ -658,6 +669,7 @@ class AgentView {
+     setText(this.timelineSec.extra, this.history.length ? String(this.history.length) : '');
+ 
+     this.renderStats(a, now);
++    this.cv.render(a, !!live, now, this.stats, [this.teamSec.el], this.statusText);
+ 
+     // Codex: como ter o ao vivo e as aprovações por aqui (o servidor ainda não diz se os hooks dele estão ligados).
+     setHidden(this.codexHint, !codex || a.kind !== 'main' || !live || this.ctx.store.replaying);
+@@ -727,6 +739,7 @@ class AgentView {
+                 ? tr('Abrir o terminal desta sessão, que roda aqui no Habblaud (T)')
+                 : tr('Abrir o terminal: a sessão roda em outro terminal; dá para assumir daqui (T)'),
+     );
++    this.cv.button(this.last, live, this.termBtn, this.termLabel, this.termRo);
+   }
+ 
+   private renderStats(a: AgentInfo, now: number): void {
+diff --git a/client/src/ui/feed.ts b/client/src/ui/feed.ts
+index 7ef4031..bcf82cb 100644
+--- a/client/src/ui/feed.ts
++++ b/client/src/ui/feed.ts
+@@ -24,6 +24,8 @@ export class FeedPanel implements UiComponent {
+   private pendingCounts = new Map<string | undefined, number>();
+   private hovering = false;
+   private scrolledUp = false;
++  /** Clipville: quando devolve true, o evento de vida social foi para a janela "Vida social" e não entra aqui. */
++  socialSink: ((item: FeedItem) => boolean) | null = null;
+   private newPill: HTMLButtonElement;
+   private ticker: HTMLElement;
+   private toggleBtn: HTMLButtonElement;
+@@ -77,7 +79,7 @@ export class FeedPanel implements UiComponent {
+     ctx.world.onSocialEvent?.((e) => {
+       const a = ctx.agent(e.agentId);
+       if (!a) return;
+-      this.appendPending([{
++      const item: FeedItem = {
+         id: e.id,
+         agentId: a.id,
+         roomId: a.roomId,
+@@ -85,7 +87,8 @@ export class FeedPanel implements UiComponent {
+         roomName: e.place,
+         account: a.account,
+         activity: { id: e.id, kind: 'other', icon: e.icon, text: e.text, at: e.at },
+-      }]);
++      };
++      if (!this.socialSink?.(item)) this.appendPending([item]);
+       ctx.invalidate();
+     });
+   }
+@@ -233,7 +236,7 @@ export class FeedPanel implements UiComponent {
+     li.classList.toggle('is-shell-fail', done === 'fail');
+     const present = !!this.ctx.agent(f.agentId);
+     li.classList.toggle('is-gone', !present);
+-    setTitle(btn, `${formatClock(f.activity.at)} · ${f.agentName} em ${f.roomName}\n${f.activity.text}${f.activity.detail ? `\n${f.activity.detail}` : ''}`);
++    setTitle(btn, `${formatClock(f.activity.at)} · ${tr('{0} em {1}', [f.agentName, f.roomName])}\n${f.activity.text}${f.activity.detail ? `\n${f.activity.detail}` : ''}`);
+   }
+ 
+   private metaFromStore(id: string): AgentMeta | undefined {
+diff --git a/client/src/ui/icons.ts b/client/src/ui/icons.ts
+index 9d5d343..157ccc4 100644
+--- a/client/src/ui/icons.ts
++++ b/client/src/ui/icons.ts
+@@ -332,17 +332,20 @@ export const FALLBACK_MARK = pixelIcon(
+ /**
+  * Logotipo "Habblaud" em pixels, com a mesma fonte bitmap da placa da marca (assets/brand/signage.png, gerada por
+  * scripts/assets/pixelart.py): a Pixelify Sans não fica nítida nesse tamanho.
+- * c = "Hab" (creme), t = "blaud" (âmbar), s = sombra de 1 px.
++ * c = "Clip" (creme), t = "ville" (âmbar), s = sombra de 1 px. Clipville: o desenho sai de
++ * clipville/logo-previa.mjs (opção A); o "p" desce 2 px abaixo da linha, por isso são 10 linhas (43 x 10).
+  */
+ export const WORDMARK_ROWS = [
+-  'c...c.......c.....t.....tt..................t',
+-  'c...c.......c.....t.....st..................t',
+-  'c...c..ccc..cccc..tttt...t...ttt..t...t..tttt',
+-  'ccccc..sssc.csssc.tssst..t...ssst.t...t.tssst',
+-  'csssc..cccc.c...c.t...t..t...tttt.t...t.t...t',
+-  'c...c.csssc.c...c.t...t..t..tssst.t...t.t...t',
+-  'c...c.scccc.ccccs.tttts.ttt.stttt.stttt.stttt',
+-  's...s..ssss.ssss..ssss..sss..ssss..ssss..ssss',
++  '.ccc..cc...c...............t..tt..tt.......',
++  'csssc.sc...s...............s..st..st.......',
++  'c...s..c..cc..cccc..t...t.tt...t...t...ttt.',
++  'c......c..sc..csssc.t...t.st...t...t..tssst',
++  'c......c...c..c...c.t...t..t...t...t..ttttt',
++  'c...c..c...c..c...c.st.ts..t...t...t..tssss',
++  'scccs.ccc.ccc.ccccs..sts..ttt.ttt.ttt.stttt',
++  '.sss..sss.sss.csss....s...sss.sss.sss..ssss',
++  '..............c............................',
++  '..............s............................',
+ ] as const;
+ 
+ export const WORDMARK = pixelIcon(WORDMARK_ROWS, { s: 'rgba(6, 8, 14, 0.62)', c: '#f4f1ea', t: '#fac665' }, 'ui-wordmark');
+diff --git a/client/src/ui/index.ts b/client/src/ui/index.ts
+index f5a7f69..fac1c6e 100644
+--- a/client/src/ui/index.ts
++++ b/client/src/ui/index.ts
+@@ -17,7 +17,8 @@ import { RoomRenamer } from './roomrename';
+ import { h } from './dom';
+ import { Drawer } from './drawer';
+ import { FeedPanel } from './feed';
+-import { HelpDialog } from './help';
++import { HelpDialog } from '../clipville/help';
++import { ClipvilleUi } from '../clipville/ui';
+ import { HistoryPopover } from './history';
+ import { Deliveries } from './deliveries';
+ import { HoverTip } from './hovertip';
+@@ -301,6 +302,8 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
+   if (scene) components.push(scene);
+   root.append(worldSocial.el);
+   components.push(worldSocial);
++  // Clipville: botão de volta ao Paperclip, contador "com erro", janela "Vida social" e aviso de login vencido.
++  components.push(new ClipvilleUi(ctx, { topbar, feed }));
+ 
+   // ---------------------------------------------------------------- renderização agrupada por quadro
+   let rafId = 0;
+diff --git a/client/src/ui/notify.ts b/client/src/ui/notify.ts
+index b4da2d6..38b023b 100644
+--- a/client/src/ui/notify.ts
++++ b/client/src/ui/notify.ts
+@@ -6,8 +6,9 @@ import type { SoundBoard } from '../audio/board';
+ import type { UiComponent, UiContext } from './context';
+ import { computeCounters } from './model';
+ import { tr } from '../../../shared/i18n';
++import { openClipvilleChat } from '../clipville/chat-window';
+ 
+-const BASE_TITLE = 'Habblaud';
++const BASE_TITLE = 'Clipville';
+ 
+ export type NotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
+ 
+@@ -54,14 +55,16 @@ export class Notifier implements UiComponent {
+     else if (n.level === 'success') this.sounds.play('pop');
+     if (n.level === 'alert' && prefs.browserNotifications && document.hidden && notificationState() === 'granted') {
+       try {
+-        const notification = new Notification(tr('Habblaud — precisa de você'), {
++        const chat = n.id.startsWith('cv-chat-');
++        const notification = new Notification(chat ? 'Clipville' : tr('Habblaud — precisa de você'), {
+           body: n.text,
+-          tag: n.agentId ?? n.id,
+-          icon: '/assets/brand/favicon-32.png',
++          tag: chat ? 'chat-' + n.agentId : n.agentId ?? n.id,
++          icon: './assets/brand/favicon-32.png',
+         });
+         notification.onclick = () => {
+           window.focus();
+-          if (n.agentId && this.ctx.agent(n.agentId)) this.ctx.select({ type: 'agent', id: n.agentId }, { focus: true });
++          if (chat && n.agentId) openClipvilleChat(n.agentId);
++          else if (n.agentId && this.ctx.agent(n.agentId)) this.ctx.select({ type: 'agent', id: n.agentId }, { focus: true });
+           notification.close();
+         };
+       } catch {
+diff --git a/client/src/ui/overlays.ts b/client/src/ui/overlays.ts
+index ff3a055..d4860e2 100644
+--- a/client/src/ui/overlays.ts
++++ b/client/src/ui/overlays.ts
+@@ -11,7 +11,7 @@ const DISCONNECTED_BANNER_MS = 8_000;
+ 
+ function brandMark(size: number): HTMLElement {
+   const mark = h('span', { class: 'ui-brand__mark' });
+-  const img = h('img', { attrs: { src: '/assets/brand/logo-mark@4x.png', alt: '', width: size, height: size, draggable: 'false' } });
++  const img = h('img', { attrs: { src: './assets/brand/logo-mark@4x.png', alt: '', width: size, height: size, draggable: 'false' } });
+   img.addEventListener('error', () => {
+     mark.innerHTML = FALLBACK_MARK;
+   });
+@@ -76,7 +76,7 @@ export class EmptyState implements UiComponent {
+ 
+   constructor(private ctx: UiContext) {
+     const art = h('div', { class: 'ui-empty__art', attrs: { 'aria-hidden': 'true' } });
+-    const img = h('img', { attrs: { src: '/assets/illustrations/empty-office.png', alt: '', draggable: 'false' } });
++    const img = h('img', { attrs: { src: './assets/illustrations/empty-office.png', alt: '', draggable: 'false' } });
+     img.addEventListener('error', () => {
+       img.remove();
+       art.classList.add('is-css');
+diff --git a/client/src/ui/roomrename.ts b/client/src/ui/roomrename.ts
+index 84d88e6..5359831 100644
+--- a/client/src/ui/roomrename.ts
++++ b/client/src/ui/roomrename.ts
+@@ -4,15 +4,15 @@
+ import { isDemoId } from '../../../shared/timeline';
+ import type { UiContext } from './context';
+ import { h, setText } from './dom';
+-import { access } from '../net/access';
+ import { tr } from '../../../shared/i18n';
++import { clipvilleState } from '../clipville/adapter';
+ 
+ const NAME_MAX = 40;
+ 
+ /**
+- * Dá para renomear esta sala daqui? O servidor recusa as de demonstração, quem não abriu o Habblaud pelo próprio
+- * computador e o Habblaud exposto na rede (sem a trava do terminal); no modo mock e no timelapse não há servidor para
+- * gravar.
++ * Dá para renomear esta sala daqui? Clipville (etapa 5): quem pode configurar o escritório (dono ou administrador da
++ * empresa, conferido pelo processo de fundo da extensão), numa sala da configuração ou na sala geral. O nome novo é
++ * gravado na configuração do escritório (adapter.ts, renameRoom).
+  */
+ export function canRenameRoom(ctx: UiContext, roomId: string): boolean {
+   return (
+@@ -20,8 +20,8 @@ export function canRenameRoom(ctx: UiContext, roomId: string): boolean {
+     !isDemoId(roomId) &&
+     !ctx.store.mock &&
+     !ctx.store.replaying &&
+-    !!ctx.store.snapshot?.meta.terminal &&
+-    access().local
++    clipvilleState.canConfigure &&
++    clipvilleState.isOfficeRoom(roomId)
+   );
+ }
+ 
+@@ -42,7 +42,10 @@ export class RoomRenamer {
+   private roomId: string | null = null;
+   private original = '';
+   private onDocDown = (e: PointerEvent) => {
+-    if (!this.el.contains(e.target as Node)) void this.commit();
++    if (this.el.contains(e.target as Node)) return;
++    // Clipville: clicar fora com o campo vazio desiste (nome vazio não é aceito).
++    if (!this.input.value.trim()) this.close();
++    else void this.commit();
+   };
+ 
+   constructor(private ctx: UiContext) {
+@@ -65,11 +68,12 @@ export class RoomRenamer {
+   /** Abre o campo para a sala, perto do ponto (px da janela). */
+   open(roomId: string, at: { x: number; y: number }): void {
+     const room = this.ctx.store.room(roomId);
+-    if (!room) return;
++    // Clipville: o botão direito no mapa e na lista lateral chega aqui sem conferir quem pode renomear.
++    if (!room || !canRenameRoom(this.ctx, roomId)) return;
+     this.roomId = roomId;
+     this.original = room.name;
+     this.input.value = room.name;
+-    setText(this.hint, tr('Enter salva · Esc cancela · vazio volta a “{0}”', [room.path.split(/[\\/]/).filter(Boolean).pop() ?? room.path]));
++    setText(this.hint, tr('Enter salva · Esc cancela'));
+     this.hint.classList.remove('is-error');
+     this.el.hidden = false;
+     const w = this.el.offsetWidth || 260;
+@@ -91,6 +95,13 @@ export class RoomRenamer {
+     const id = this.roomId;
+     const name = this.input.value.trim();
+     if (!id || name === this.original) return this.close();
++    if (!name) {
++      // Clipville: a sala precisa de um nome (não há "nome da pasta" para onde voltar).
++      setText(this.hint, tr('A sala precisa de um nome'));
++      this.hint.classList.add('is-error');
++      this.input.focus();
++      return;
++    }
+     try {
+       await renameRequest(id, name);
+       if (this.roomId === id) this.close();
+diff --git a/client/src/ui/rows.ts b/client/src/ui/rows.ts
+index 7ed2375..ea1954c 100644
+--- a/client/src/ui/rows.ts
++++ b/client/src/ui/rows.ts
+@@ -16,6 +16,7 @@ import {
+   updateStatusDot,
+ } from './widgets';
+ import { tr } from '../../../shared/i18n';
++import { cvRow } from '../clipville/agent-extra';
+ 
+ interface RowRefs {
+   avatar: HTMLElement;
+@@ -92,6 +93,7 @@ export function updateAgentRow(
+   updateStatusDot(r.dot, status);
+   if (wait) updateShellActivityLine(r.activity, wait, now);
+   else updateActivityLine(r.activity, agent.activity, activityFallback(agent));
++  cvRow(row, { role: r.role, since: r.since, task: r.task }, agent, now);
+   setVariant(row, 'is-', status);
+   row.classList.toggle('is-selected', selected);
+   setAttr(row, 'aria-current', selected ? 'true' : null);
+diff --git a/client/src/ui/settings.ts b/client/src/ui/settings.ts
+index b1b998d..b696625 100644
+--- a/client/src/ui/settings.ts
++++ b/client/src/ui/settings.ts
+@@ -11,6 +11,7 @@ import type { SoundControl } from './sound';
+ import { AboutGroup } from './version';
+ import type { WorldThemeLink } from './world/world-dialog';
+ import { LOCALE_STORAGE_KEY, LOCALES, normalizeLocale, tr, type Locale } from '../../../shared/i18n';
++import { officeSettingsGroup } from '../clipville/office-config';
+ 
+ type LanguageChoice = 'auto' | Locale;
+ 
+@@ -165,7 +166,7 @@ export class SettingsPopover implements UiComponent {
+ 
+     this.demoGroup = h(
+       'div',
+-      { class: 'ui-set-group' },
++      { class: 'ui-set-group ui-set-group--demo' },
+       h('h3', { text: tr('Dados') }),
+       sw('demo', tr('Modo demonstração'), tr('Coloca agentes fictícios no escritório, junto com os reais.'), () => void this.toggleDemo()),
+     );
+@@ -196,11 +197,18 @@ export class SettingsPopover implements UiComponent {
+       'div',
+       { class: 'ui-popover ui-settings', role: 'dialog', tabIndex: -1, attrs: { 'aria-label': tr('Configurações'), id: 'ui-settings', popover: 'auto' } },
+       h('div', { class: 'ui-popover__head' }, h('h2', { text: tr('Configurações') }), close),
++      // Clipville: o grupo "Escritório", com o botão que abre a janela "Configurar escritório" (etapa 5). As
++      // preferências pessoais do mapa, que aqui se chamavam "Escritório", passam a se chamar "Mapa".
++      officeSettingsGroup(() => {
++        const anchor = this.anchor;
++        this.hide();
++        return anchor;
++      }),
+       h('div', { class: 'ui-set-group' }, h('h3', { text: tr('Aparência') }), this.theme.row),
+       h(
+         'div',
+         { class: 'ui-set-group' },
+-        h('h3', { text: tr('Escritório') }),
++        h('h3', { text: tr('Mapa') }),
+         sw('showNames', tr('Mostrar nomes'), tr('Etiqueta com o nome acima de cada personagem.'), flip('showNames')),
+         this.bubbles.row,
+         this.liveliness.row,
+diff --git a/client/src/ui/toasts.ts b/client/src/ui/toasts.ts
+index bfed60d..1d0bbb9 100644
+--- a/client/src/ui/toasts.ts
++++ b/client/src/ui/toasts.ts
+@@ -5,6 +5,7 @@ import type { UiComponent, UiContext } from './context';
+ import { h, iconButton, prefersReducedMotion, setHidden, setText } from './dom';
+ import { ICONS } from './icons';
+ import { focusPermission } from './permission';
++import { openClipvilleChat } from '../clipville/chat-window';
+ import { tr } from '../../../shared/i18n';
+ 
+ const MAX_VISIBLE = 4;
+@@ -54,7 +55,8 @@ export class Toasts implements UiComponent {
+       return;
+     }
+     // Um novo alerta do mesmo agente substitui o anterior.
+-    if (n.level === 'alert' && n.agentId) this.toasts.filter((t) => t.notice.level === 'alert' && t.notice.agentId === n.agentId).forEach((t) => this.dismiss(t));
++    if (n.level === 'alert' && n.agentId) this.toasts.filter((t) => t.notice.level === 'alert' && t.notice.agentId === n.agentId
++      && t.notice.id.startsWith('cv-chat-') === n.id.startsWith('cv-chat-')).forEach((t) => this.dismiss(t));
+ 
+     const toast = this.create(n, key);
+     this.toasts.push(toast);
+@@ -71,7 +73,9 @@ export class Toasts implements UiComponent {
+     for (const t of [...this.toasts]) {
+       if (t.notice.level !== 'alert' || !t.notice.agentId) continue;
+       const a = this.ctx.agent(t.notice.agentId);
+-      if (!a || a.status !== 'waiting') this.dismiss(t);
++      if (t.notice.id.startsWith('cv-chat-')) {
++        if (!a?.clipville?.chat?.unread) this.dismiss(t);
++      } else if (!a || a.status !== 'waiting') this.dismiss(t);
+       // O pedido pode chegar (pelo hook) depois do aviso: o atalho aparece quando ele existe.
+       else if (t.answer) setHidden(t.answer, !a.permission);
+     }
+@@ -79,6 +83,7 @@ export class Toasts implements UiComponent {
+ 
+   private create(n: Notice, key: string): Toast {
+     const agent = n.agentId ? this.ctx.agent(n.agentId) : undefined;
++    const chat = n.id.startsWith('cv-chat-');
+     const count = h('span', { class: 'ui-toast__count', hidden: true });
+     const body = h(
+       'button',
+@@ -88,12 +93,13 @@ export class Toasts implements UiComponent {
+       count,
+     );
+     body.addEventListener('click', () => {
+-      if (n.agentId && this.ctx.agent(n.agentId)) this.ctx.select({ type: 'agent', id: n.agentId }, { focus: true });
++      if (chat && n.agentId) openClipvilleChat(n.agentId, body);
++      else if (n.agentId && this.ctx.agent(n.agentId)) this.ctx.select({ type: 'agent', id: n.agentId }, { focus: true });
+       else if (n.roomId && this.ctx.store.room(n.roomId)) this.ctx.select({ type: 'room', id: n.roomId }, { focus: true });
+     });
+     const el = h('div', { class: `ui-toast ui-toast--${n.level}`, role: n.level === 'alert' ? 'alert' : 'status' }, body);
+     const toast: Toast = { key, notice: n, el, count, repeats: 1, timer: null, remaining: 0, startedAt: 0 };
+-    if (n.level === 'alert' && n.agentId) {
++    if (!chat && n.level === 'alert' && n.agentId) {
+       const id = n.agentId;
+       toast.answer = h('button', { class: 'ui-toast__answer', type: 'button', text: tr('Responder'), title: tr('Responder pelo escritório (aprovar, recusar ou responder a pergunta)'), hidden: !agent?.permission, on: { click: () => focusPermission(this.ctx, id) } });
+       el.append(toast.answer);
+diff --git a/client/src/ui/topbar.ts b/client/src/ui/topbar.ts
+index 9d1f490..f1e2fbd 100644
+--- a/client/src/ui/topbar.ts
++++ b/client/src/ui/topbar.ts
+@@ -12,6 +12,7 @@ import { UsageCards } from './usage';
+ import { VersionChip } from './version';
+ import { wordmark } from './widgets';
+ import { tr } from '../../../shared/i18n';
++import { clipvilleState } from '../clipville/adapter';
+ 
+ interface CounterRefs {
+   el: HTMLElement;
+@@ -57,7 +58,7 @@ export class TopBar implements UiComponent {
+   constructor(private ctx: UiContext) {
+     // Marca: usa o logo do projeto se existir; senão, o prédio em pixels.
+     const mark = h('span', { class: 'ui-brand__mark' });
+-    const logo = h('img', { attrs: { src: '/assets/brand/logo-mark.png', srcset: '/assets/brand/logo-mark@4x.png 4x', alt: '', width: 32, height: 32, draggable: 'false' } });
++    const logo = h('img', { attrs: { src: './assets/brand/logo-mark.png', srcset: './assets/brand/logo-mark@4x.png 4x', alt: '', width: 32, height: 32, draggable: 'false' } });
+     logo.addEventListener('error', () => {
+       mark.innerHTML = FALLBACK_MARK;
+     });
+@@ -113,8 +114,8 @@ export class TopBar implements UiComponent {
+     this.settingsBtn.setAttribute('aria-haspopup', 'dialog');
+     this.spawnPanel = new SpawnPanel(ctx);
+     ctx.root.append(this.spawnPanel.el);
+-    this.spawnBtn = iconButton(ICONS.newAgent, tr('Novo agente: começa uma sessão do Claude Code no computador'), () => this.spawnPanel.toggle(this.spawnBtn), 'ui-btn-spawn');
+-    this.spawnBtn.setAttribute('aria-haspopup', 'dialog');
++    // Clipville: o "Novo agente" leva à tela do Paperclip que cria agente, na mesma aba (etapa 5, opção A).
++    this.spawnBtn = iconButton(ICONS.newAgent, tr('Novo agente: você vai para a tela do Paperclip para criar o agente.'), () => location.assign(clipvilleState.newAgentUrl()), 'ui-btn-spawn');
+     this.spawnBtn.hidden = true;
+     this.version = new VersionChip(ctx, this.settingsBtn);
+     this.status = h('div', { class: 'ui-topbar__status' }, this.pill, this.version.el, this.demoBadge);
+@@ -219,7 +220,7 @@ export class TopBar implements UiComponent {
+ 
+     this.usage.render();
+     this.version.render();
+-    setHidden(this.spawnBtn, !access().spawn || store.mock || store.replaying);
++    setHidden(this.spawnBtn, !clipvilleState.createAgent || store.mock || store.replaying);
+ 
+     this.sidebarBtn.setAttribute('aria-pressed', String(this.ctx.isPanelOpen('sidebar')));
+     this.feedBtn.setAttribute('aria-pressed', String(this.ctx.isPanelOpen('feed')));
+diff --git a/client/src/ui/widgets.ts b/client/src/ui/widgets.ts
+index 29059c1..5bf4161 100644
+--- a/client/src/ui/widgets.ts
++++ b/client/src/ui/widgets.ts
+@@ -133,6 +133,6 @@ export function updateShellActivityLine(el: HTMLElement, wait: ShellWait, now: n
+ export function wordmark(cls = 'ui-brand__name'): HTMLElement {
+   const el = h('span', { class: cls });
+   el.innerHTML = WORDMARK;
+-  el.append(h('span', { class: 'ui-sr', text: 'Habblaud' }));
++  el.append(h('span', { class: 'ui-sr', text: 'Clipville' }));
+   return el;
+ }
+diff --git a/client/src/world/assets.ts b/client/src/world/assets.ts
+index 4c04b9b..21629c5 100644
+--- a/client/src/world/assets.ts
++++ b/client/src/world/assets.ts
+@@ -45,7 +45,7 @@ function loadImage(file: string): Promise<HTMLImageElement | null> {
+     img.decoding = 'async';
+     img.onload = () => resolve(img.naturalWidth > 0 ? img : null);
+     img.onerror = () => resolve(null);
+-    img.src = `/assets/${file.replace(/^\/+/, '')}`;
++    img.src = `./assets/${file.replace(/^\/+/, '')}`;
+   });
+ }
+ 
+@@ -57,7 +57,7 @@ function validFile(f: unknown): f is ManifestFile {
+ 
+ export async function loadWorldAssets(signal?: AbortSignal): Promise<WorldAssets | null> {
+   try {
+-    const res = await fetch('/assets/manifest.json', { signal, cache: 'no-cache' });
++    const res = await fetch('./assets/manifest.json', { signal, cache: 'no-cache' });
+     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return null;
+     const m = (await res.json()) as Manifest;
+     const wallArt: WallArtAsset[] = [];
+diff --git a/client/src/world/render/overlay.ts b/client/src/world/render/overlay.ts
+index f0c5896..0cb0b68 100644
+--- a/client/src/world/render/overlay.ts
++++ b/client/src/world/render/overlay.ts
+@@ -54,7 +54,7 @@ const CORE_NAMES: Record<string, string> = {
+ };
+ 
+ /** 'shell' = espera de shell: balão escuro de terminal com texto verde. 'say' = fala das rodas (papo, torcida, apostas). */
+-type Tone = 'info' | 'alert' | 'deliver' | 'shell' | 'say';
++type Tone = 'info' | 'alert' | 'deliver' | 'shell' | 'say' | 'error';
+ /** Largura máxima da fala das rodas (menor que a do balão de atividade). */
+ export const SAY_MAX_W = 170;
+ const SAY_H = 17;
+@@ -419,7 +419,7 @@ export class Overlay {
+       const anim = room ? buildAnim(room.phase, room.progress(now)) : null;
+       // texto da placa quando ela fica grande o bastante para ler; senão, o nome flutuante
+       const rect = this.renderer.signRect(vis);
+-      const text = room ? room.info.name : vis.id === 'core:recepcao' ? 'Habblaud' : null;
++      const text = room ? room.info.name : vis.id === 'core:recepcao' ? 'Clipville' : null;
+       const readable = !!rect && rect.h * zoom >= SIGN_MIN_PX;
+       if (readable && rect && text && (!anim || anim.sign >= 1)) {
+         const ax = this.sx(rect.x);
+@@ -620,6 +620,10 @@ export class Overlay {
+   private bubbleFor(ch: Character, head: HeadInfo, now: number, opts: WorldOptions, selected: boolean, hovered: boolean): Bubble | null {
+     if (opts.bubbles === 'none') return null;
+     if (ch.mode === 'wait') return this.takeBubble(ch, head, '✋', this.sim.visit ? tr('Esperando o dono') : waitBubbleText(ch.info.waitingFor), 'alert', 100, 1, now);
++    // Clipville: a última rodada falhou. Aviso vermelho, sem mão levantada (erro não é pedido de decisão).
++    if (ch.info.clipville?.error && !ch.leaving) return this.takeBubble(ch, head, '⚠️', tr('Deu erro'), 'error', 95, 1, now);
++    // Clipville: pausado no Paperclip. Continua no mapa, com o aviso fixo (mensagem para ele travaria a tarefa).
++    if (ch.info.clipville?.paused && ch.mode !== 'work' && !ch.leaving) return this.takeBubble(ch, head, '⏸️', tr('Pausado'), 'info', 78, 1, now);
+     if (ch.bubbleText && now < ch.bubbleUntil) {
+       const a = Math.min(1, (now - ch.bubbleAt) / 150, (ch.bubbleUntil - now) / 400);
+       return this.takeBubble(ch, head, ch.bubbleIcon, ch.bubbleText, 'deliver', 90, a, ch.bubbleAt);
+@@ -735,9 +739,9 @@ export class Overlay {
+     const { x, y, w, h } = b;
+     const headX = this.sx(b.head.x);
+     const tone = b.tone;
+-    const bg = tone === 'alert' ? '#ffcf4a' : tone === 'deliver' ? '#e2f0ff' : tone === 'shell' ? '#1d2433' : tone === 'say' ? '#ffffff' : '#fffdf8';
+-    const border = tone === 'alert' ? '#c58f10' : tone === 'deliver' ? '#7aa7d9' : tone === 'shell' ? '#4b5d7e' : tone === 'say' ? 'rgba(40,48,66,0.38)' : 'rgba(40,48,66,0.22)';
+-    const fg = tone === 'alert' ? '#3b2a00' : tone === 'deliver' ? '#17324f' : tone === 'shell' ? '#b9f6b4' : tone === 'say' ? '#1d2330' : '#232a36';
++    const bg = tone === 'error' ? '#ff8478' : tone === 'alert' ? '#ffcf4a' : tone === 'deliver' ? '#e2f0ff' : tone === 'shell' ? '#1d2433' : tone === 'say' ? '#ffffff' : '#fffdf8';
++    const border = tone === 'error' ? '#b3261e' : tone === 'alert' ? '#c58f10' : tone === 'deliver' ? '#7aa7d9' : tone === 'shell' ? '#4b5d7e' : tone === 'say' ? 'rgba(40,48,66,0.38)' : 'rgba(40,48,66,0.22)';
++    const fg = tone === 'error' ? '#3a0a08' : tone === 'alert' ? '#3b2a00' : tone === 'deliver' ? '#17324f' : tone === 'shell' ? '#b9f6b4' : tone === 'say' ? '#1d2330' : '#232a36';
+     const pulse = tone === 'alert' ? 1 + Math.sin(now / 160) * 0.035 : 1;
+     ctx.save();
+     ctx.globalAlpha = b.alpha;
+diff --git a/client/src/world/render/props.ts b/client/src/world/render/props.ts
+index f75359c..6b7e48f 100644
+--- a/client/src/world/render/props.ts
++++ b/client/src/world/render/props.ts
+@@ -303,18 +303,21 @@ function totemSprite(): PropSprite {
+   ctx.fillRect(3, 3, 8, 28);
+   ctx.fillStyle = '#2a355a';
+   ctx.fillRect(3, 3, 1, 28);
+-  // faixa laranja no topo, "H" claro e "b" laranja (as cores de "Hab" e "blaud" na placa)
++  // Clipville: faixa laranja no topo, "C" claro e "v" laranja (as cores de "Clip" e "ville" na placa)
+   ctx.fillStyle = '#f2a33a';
+   ctx.fillRect(3, 5, 8, 2);
+   ctx.fillStyle = '#f5f1e6';
+-  ctx.fillRect(4, 11, 1, 6);
+-  ctx.fillRect(8, 11, 1, 6);
+-  ctx.fillRect(5, 13, 3, 1);
++  ctx.fillRect(5, 11, 3, 1);
++  ctx.fillRect(4, 12, 1, 4);
++  ctx.fillRect(8, 12, 1, 1);
++  ctx.fillRect(8, 15, 1, 1);
++  ctx.fillRect(5, 16, 3, 1);
+   ctx.fillStyle = '#f2a33a';
+-  ctx.fillRect(5, 19, 1, 6);
+-  ctx.fillRect(6, 21, 2, 1);
+-  ctx.fillRect(8, 22, 1, 2);
+-  ctx.fillRect(6, 24, 2, 1);
++  ctx.fillRect(4, 20, 1, 2);
++  ctx.fillRect(8, 20, 1, 2);
++  ctx.fillRect(5, 22, 1, 2);
++  ctx.fillRect(7, 22, 1, 2);
++  ctx.fillRect(6, 24, 1, 1);
+   // base
+   ctx.fillStyle = '#8d96a3';
+   ctx.fillRect(1, 31, 12, 2);
+diff --git a/shared/appearance.ts b/shared/appearance.ts
+index 6ee97ac..68f3333 100644
+--- a/shared/appearance.ts
++++ b/shared/appearance.ts
+@@ -6,8 +6,10 @@ export const HAIR_STYLES = [
+   'short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy',
+ ] as const;
+ export const TOP_STYLES = ['tshirt', 'hoodie', 'shirt_tie', 'sweater', 'jacket', 'blouse', 'polo'] as const;
+-export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow'] as const;
+-export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee'] as const;
++// Clipville 0.7.1: chapéu de mago, elmo, capuz, coroa e barba comprida, no fim das listas. Só o editor os oferece: o
++// sorteio continua igual (appearance-flat.ts, ACC_W e FACIAL_W).
++export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow', 'wizard_hat', 'helmet', 'hood', 'crown'] as const;
++export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee', 'long_beard'] as const;
+ export const BOTTOM_STYLES = ['pants', 'shorts', 'skirt'] as const;
+ 
+ /** Peças escolhidas no editor, aplicadas por cima da aparência sorteada pela `seed`. Cores em `#rrggbb`. */
+diff --git a/shared/i18n.ts b/shared/i18n.ts
+index 7511c19..1e4b30a 100644
+--- a/shared/i18n.ts
++++ b/shared/i18n.ts
+@@ -8,6 +8,7 @@
+ //   serverLocale).
+ // Os textos de atividade são montados pelo servidor, então seguem o idioma do servidor.
+ import { DICTIONARIES } from './locales/all';
++import { clipvilleBrand, clipvilleText } from './clipville-texts';
+ 
+ export type Locale = 'pt-BR' | 'en' | 'es' | 'fr';
+ 
+@@ -106,7 +107,11 @@ export function setLocale(l: Locale): void {
+  */
+ export function tr(src: string, args?: readonly unknown[]): string {
+   const dict = DICTS[current];
+-  const s = (dict && dict[src]) || src;
++  // Clipville: o texto de clipville-texts.ts entra no lugar do original e também passa pelo dicionário (o inglês dele
++  // fica em clipville/locale-en.ts); o nome do produto troca em todos.
++  const own = clipvilleText(src);
++  const key = own ?? src;
++  const s = clipvilleBrand((dict && dict[key]) || key);
+   if (!args || args.length === 0) return s;
+   return s.replace(/\{(\d+)\}/g, (m, i: string) => (Number(i) < args.length ? String(args[Number(i)]) : m));
+ }
+diff --git a/shared/types.ts b/shared/types.ts
+index 6c8cde9..acf51e9 100644
+--- a/shared/types.ts
++++ b/shared/types.ts
+@@ -6,6 +6,7 @@
+ 
+ import type { AppearanceParts } from './appearance';
+ import type { WorldMeta } from './world/api';
++import type { ClipvilleAgentExtra } from './clipville-types';
+ 
+ export type AgentKind = 'main' | 'sub';
+ 
+@@ -186,6 +187,8 @@ export interface AgentInfo {
+    * e perguntou pela caixa de entrada há pouco. Ver POST /api/messages.
+    */
+   canMessage?: boolean;
++  /** Clipville: o que a ponte do Paperclip sabe a mais sobre o agente (erro, conversa, tokens por período). */
++  clipville?: ClipvilleAgentExtra;
+ }
+ 
+ export interface RoomInfo {
+diff --git a/shared/world/appearance-flat.ts b/shared/world/appearance-flat.ts
+index d566e00..9f23845 100644
+--- a/shared/world/appearance-flat.ts
++++ b/shared/world/appearance-flat.ts
+@@ -90,6 +90,11 @@ export const ACC_COLORS: Record<Accessory, readonly string[]> = {
+   beanie: ['#e2604f', '#efb54a', '#4bab72', '#8d66cf', '#3d4352', '#36b0b0'],
+   earrings: ['#f2c14e', '#d9dde3'],
+   bow: ['#e2604f', '#e47aa8', '#efb54a', '#4a86d8', '#8d66cf'],
++  // Clipville 0.7.1: as peças que só o editor oferece.
++  wizard_hat: ['#8a96a3', '#2f4c7d', '#5b3a8c', '#3d4352', '#7a2f3a', '#2e7d4f'],
++  helmet: ['#8a8f99', '#b88752', '#d9a42e', '#3d4352'],
++  hood: ['#55613b', '#6b4a35', '#3d4352', '#7a2f3a', '#2f4c7d', '#8a96a3'],
++  crown: ['#d9a42e', '#d9dde3', '#b88752'],
+ };
+ const LANYARDS = ['#f2b33d', '#e2604f', '#4a86d8', '#4bab72', '#8d66cf', '#36b0b0'] as const;
+ 
+@@ -111,12 +116,16 @@ const TOP_W: Record<'f' | 'm', Weights<TopStyle>> = {
+   f: { tshirt: 17, hoodie: 14, shirt_tie: 5, sweater: 14, jacket: 12, blouse: 20, polo: 8 },
+ };
+ 
+-const ACC_W: Record<'f' | 'm', Weights<Accessory>> = {
++/** Clipville 0.7.1: o sorteio não conhece as peças novas, e as sementes de antes dão o mesmo boneco. */
++type SeedAccessory = Exclude<Accessory, 'wizard_hat' | 'helmet' | 'hood' | 'crown'>;
++type SeedFacialHair = Exclude<FacialHair, 'long_beard'>;
++
++const ACC_W: Record<'f' | 'm', Weights<SeedAccessory>> = {
+   m: { none: 40, glasses: 18, sunglasses: 4, headphones: 13, cap: 7, beanie: 6, earrings: 2, bow: 0.3 },
+   f: { none: 36, glasses: 16, sunglasses: 4, headphones: 11, cap: 4, beanie: 5, earrings: 13, bow: 7 },
+ };
+ 
+-const FACIAL_W: Weights<FacialHair> = { none: 62, stubble: 12, beard: 13, mustache: 7, goatee: 6 };
++const FACIAL_W: Weights<SeedFacialHair> = { none: 62, stubble: 12, beard: 13, mustache: 7, goatee: 6 };
+ const BOTTOM_W: Record<'f' | 'm', Weights<BottomStyle>> = {
+   m: { pants: 88, shorts: 12, skirt: 0 },
+   f: { pants: 62, shorts: 10, skirt: 28 },
+diff --git a/shared/world/protocol.ts b/shared/world/protocol.ts
+index 28b743b..640bc5f 100644
+--- a/shared/world/protocol.ts
++++ b/shared/world/protocol.ts
+@@ -32,8 +32,8 @@ export const HAIR_STYLES = [
+   'short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy',
+ ] as const;
+ export const TOP_STYLES = ['tshirt', 'hoodie', 'shirt_tie', 'sweater', 'jacket', 'blouse', 'polo'] as const;
+-export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow'] as const;
+-export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee'] as const;
++export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow', 'wizard_hat', 'helmet', 'hood', 'crown'] as const;
++export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee', 'long_beard'] as const;
+ export const BOTTOM_STYLES = ['pants', 'shorts', 'skirt'] as const;
+ 
+ /** Aparência achatada (cores em `#rrggbb` e estilos), sem a semente. */
+diff --git a/shared/world/schema.json b/shared/world/schema.json
+index e704222..6d84a26 100644
+--- a/shared/world/schema.json
++++ b/shared/world/schema.json
+@@ -93,9 +93,9 @@
+         "bottom": { "$ref": "#/$defs/color" },
+         "bottomStyle": { "enum": ["pants", "shorts", "skirt"] },
+         "shoes": { "$ref": "#/$defs/color" },
+-        "accessory": { "enum": ["none", "glasses", "sunglasses", "headphones", "cap", "beanie", "earrings", "bow"] },
++        "accessory": { "enum": ["none", "glasses", "sunglasses", "headphones", "cap", "beanie", "earrings", "bow", "wizard_hat", "helmet", "hood", "crown"] },
+         "accessoryColor": { "$ref": "#/$defs/color" },
+-        "facialHair": { "enum": ["none", "stubble", "beard", "mustache", "goatee"] }
++        "facialHair": { "enum": ["none", "stubble", "beard", "mustache", "goatee", "long_beard"] }
+       }
+     }
+   }

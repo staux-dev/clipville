@@ -1,0 +1,320 @@
+// Testes do processo de fundo (worker.src.js), com um Paperclip de mentira: estado em memória e lista de membros fixa.
+// O kit do Paperclip é trocado por um substituto mínimo, só para carregar o arquivo. Rodar:
+//   node --test clipville/plugin/worker.test.mjs
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === '@paperclipai/plugin-sdk') {
+      return { url: 'data:text/javascript,export const definePlugin=(d)=>({definition:d});export const runWorker=()=>{};', shortCircuit: true };
+    }
+    return next(specifier, context);
+  },
+});
+const { default: plugin } = await import('./worker.src.js');
+
+const CO = 'cccccccc-0000-4000-8000-000000000001';
+const OTHER = '11111111-2222-3333-4444-555555555555';
+const DONO = 'usuario-dono-0001';
+const ADMIN = 'usuario-admin-0002';
+const VISITA = 'visitante-0001';
+
+function fakeCtx() {
+  const state = new Map();
+  const data = new Map();
+  const actions = new Map();
+  const logs = [];
+  const key = (i) => `${i.scopeKind}:${i.scopeId}:${i.namespace ?? ''}:${i.stateKey}`;
+  const ctx = {
+    state: {
+      async get(i) {
+        await new Promise((r) => setTimeout(r, 2));
+        return state.has(key(i)) ? structuredClone(state.get(key(i))) : null;
+      },
+      async set(i, v) {
+        await new Promise((r) => setTimeout(r, 2));
+        state.set(key(i), structuredClone(v));
+      },
+      async delete(i) {
+        state.delete(key(i));
+      },
+    },
+    access: {
+      members: {
+        async list({ companyId }) {
+          if (companyId !== CO) return [];
+          return [
+            { principalType: 'user', principalId: DONO, status: 'active', membershipRole: 'owner' },
+            { principalType: 'user', principalId: ADMIN, status: 'active', membershipRole: 'admin' },
+            { principalType: 'user', principalId: VISITA, status: 'active', membershipRole: 'viewer' },
+            { principalType: 'user', principalId: 'saiu', status: 'archived', membershipRole: 'admin' },
+            { principalType: 'agent', principalId: 'agente-1', status: 'active', membershipRole: 'owner' },
+          ];
+        },
+      },
+    },
+    data: { register: (k, fn) => data.set(k, fn) },
+    actions: { register: (k, fn) => actions.set(k, fn) },
+    logger: { info: (m, meta) => logs.push({ m, meta }), warn() {}, error() {}, debug() {} },
+  };
+  return { ctx, state, data, actions, logs };
+}
+
+async function setup() {
+  const f = fakeCtx();
+  await plugin.definition.setup(f.ctx);
+  const as = (type, userId, companyId = CO) => ({ actor: { type, userId, agentId: type === 'agent' ? 'agente-1' : null, runId: null, companyId }, companyId });
+  const act = (name, params, context = as('user', DONO)) => f.actions.get(name)({ ...params, companyId: params.companyId ?? CO }, context);
+  const read = () => f.data.get('config')({ companyId: CO });
+  return { ...f, as, act, read };
+}
+
+const ROOMS = { version: 1, rooms: [{ id: 'teste', name: 'Teste', agents: ['2ad835ba-8e39-41bd-af8f-d003820abe99'] }], createAgent: false };
+
+const NO_CHARS = { rev: 0, items: {} };
+
+test('sem nada guardado, a leitura devolve a versão 0, nenhuma configuração e nenhum boneco', async () => {
+  const t = await setup();
+  assert.deepEqual(await t.read(), { rev: 0, config: null, hasPrevious: false, characters: NO_CHARS });
+});
+
+test('pode configurar: dono e administrador sim; visitante, quem saiu, agente e sistema não', async () => {
+  const t = await setup();
+  assert.equal((await t.act('can-edit', {})).canEdit, true);
+  assert.equal((await t.act('can-edit', {}, t.as('user', ADMIN))).canEdit, true);
+  assert.equal((await t.act('can-edit', {}, t.as('user', VISITA))).canEdit, false);
+  assert.equal((await t.act('can-edit', {}, t.as('user', 'saiu'))).canEdit, false);
+  assert.equal((await t.act('can-edit', {}, t.as('agent', null))).canEdit, false);
+  assert.equal((await t.act('can-edit', {}, t.as('system', null))).canEdit, false);
+});
+
+test('gravar: o dono grava, a versão sobe e a leitura devolve o que foi gravado, já limpo', async () => {
+  const t = await setup();
+  const r = await t.act('save-config', { config: { ...ROOMS, desconhecido: 1 }, baseRev: 0 });
+  assert.equal(r.ok, true);
+  assert.equal(r.rev, 1);
+  assert.equal('desconhecido' in r.config, false);
+  const back = await t.read();
+  assert.equal(back.rev, 1);
+  assert.deepEqual(back.config, { version: 1, rooms: ROOMS.rooms, createAgent: false });
+  assert.equal('updatedBy' in back, false);
+  assert.equal(t.logs.at(-1).meta.rev, 1);
+  assert.equal(JSON.stringify(t.logs).includes('Teste'), false, 'o log não leva o conteúdo');
+});
+
+test('agente, sistema, visitante e outra empresa não gravam', async () => {
+  const t = await setup();
+  for (const ctx of [t.as('agent', null), t.as('system', null), t.as('user', VISITA), t.as('user', DONO, OTHER)]) {
+    const r = await t.act('save-config', { config: ROOMS, baseRev: 0 }, ctx);
+    assert.equal(r.ok, false);
+    assert.equal(r.code, 'forbidden');
+  }
+  // Pessoa sem ator de pessoa (userId vazio) também não.
+  assert.equal((await t.act('save-config', { config: ROOMS, baseRev: 0 }, t.as('user', null))).code, 'forbidden');
+  // Empresa que a pessoa não integra: a lista de membros não a tem.
+  assert.equal((await t.act('save-config', { config: ROOMS, baseRev: 0, companyId: OTHER }, t.as('user', DONO, OTHER))).code, 'forbidden');
+  assert.deepEqual(await t.read(), { rev: 0, config: null, hasPrevious: false, characters: NO_CHARS });
+});
+
+test('conflito: duas gravações a partir da mesma versão, só a primeira passa', async () => {
+  const t = await setup();
+  const [a, b] = await Promise.all([
+    t.act('save-config', { config: ROOMS, baseRev: 0 }),
+    t.act('save-config', { config: { version: 1, rooms: [] }, baseRev: 0 }, t.as('user', ADMIN)),
+  ]);
+  assert.equal(a.ok, true);
+  assert.equal(b.ok, false);
+  assert.equal(b.code, 'conflict');
+  assert.equal(b.rev, 1);
+  assert.deepEqual((await t.read()).config.rooms, ROOMS.rooms);
+});
+
+test('configuração inválida ou grande demais: recusada, nada gravado', async () => {
+  const t = await setup();
+  const bad = await t.act('save-config', { config: { version: 1, rooms: [{ id: 'x', name: '' }] }, baseRev: 0 });
+  assert.equal(bad.code, 'invalid');
+  const big = await t.act('save-config', { config: { version: 1, junk: 'x'.repeat(70_000) }, baseRev: 0 });
+  assert.equal(big.code, 'too_large');
+  const noBase = await t.act('save-config', { config: ROOMS });
+  assert.equal(noBase.code, 'invalid');
+  assert.equal((await t.read()).rev, 0);
+});
+
+test('voltar à anterior e voltar ao padrão', async () => {
+  const t = await setup();
+  assert.equal((await t.act('restore-previous', { baseRev: 0 })).code, 'nothing_to_restore');
+  await t.act('save-config', { config: ROOMS, baseRev: 0 });
+  const second = await t.act('save-config', { config: { version: 1, rooms: [], fallbackRoom: 'Recepção' }, baseRev: 1 });
+  assert.equal(second.rev, 2);
+  assert.equal(second.hasPrevious, true);
+  const back = await t.act('restore-previous', { baseRev: 2 });
+  assert.equal(back.ok, true);
+  assert.equal(back.rev, 3);
+  assert.deepEqual(back.config.rooms, ROOMS.rooms);
+  // A anterior agora é a que foi trocada ("Recepção").
+  assert.equal((await t.act('restore-previous', { baseRev: 3 })).config.fallbackRoom, 'Recepção');
+  const reset = await t.act('reset-config', { baseRev: 4 });
+  assert.deepEqual([reset.ok, reset.rev, reset.config], [true, 0, null]);
+  assert.deepEqual(await t.read(), { rev: 0, config: null, hasPrevious: true, characters: NO_CHARS });
+  // Depois de voltar ao padrão, a versão nova continua subindo (nunca repete um número já usado).
+  const again = await t.act('save-config', { config: ROOMS, baseRev: 0 });
+  assert.equal(again.rev, 5);
+  // Conflito com quem ainda estava na versão de antes do padrão.
+  assert.equal((await t.act('reset-config', { baseRev: 4 })).code, 'conflict');
+});
+
+test('quem não pode configurar também não volta à anterior nem ao padrão', async () => {
+  const t = await setup();
+  await t.act('save-config', { config: ROOMS, baseRev: 0 });
+  assert.equal((await t.act('reset-config', { baseRev: 1 }, t.as('user', VISITA))).code, 'forbidden');
+  assert.equal((await t.act('restore-previous', { baseRev: 1 }, t.as('agent', null))).code, 'forbidden');
+  assert.equal((await t.read()).rev, 1);
+});
+
+// ---------------------------------------------------------------- bonecos (etapa 4)
+
+const BILBO = 'b8742013-017f-4c14-b2cc-5ddc27dc249c';
+const GIMLI = 'c5a14090-72cd-42d3-bcb0-03b3f7ca3f74';
+const CURLY = { look: 'm', parts: { hairStyle: 'curly', hair: '#87593A', bottomStyle: 'shorts' } };
+const text = (r) => r.msg.replace(/\{(\d+)\}/g, (m, i) => String(r.args[Number(i)] ?? m));
+
+test('boneco: o dono grava, a versão sobe, a leitura traz o boneco limpo e o log não leva o conteúdo', async () => {
+  const t = await setup();
+  const r = await t.act('save-character', { agentId: BILBO, character: { ...CURLY, seed: 42 } });
+  assert.equal(r.ok, true);
+  assert.equal(r.rev, 1);
+  assert.deepEqual(r.items, { [BILBO]: { seed: 42, look: 'm', parts: { hair: '#87593a', hairStyle: 'curly', bottomStyle: 'shorts' } } });
+  const back = await t.read();
+  assert.deepEqual(back.characters, { rev: 1, items: r.items });
+  assert.equal('updatedBy' in back.characters, false);
+  // A configuração não muda por causa do boneco.
+  assert.equal(back.rev, 0);
+  assert.equal(back.config, null);
+  const log = t.logs.at(-1);
+  assert.equal(log.meta.agentId, BILBO);
+  assert.equal(log.meta.rev, 1);
+  assert.equal(JSON.stringify(t.logs).includes('curly'), false, 'o log não leva o conteúdo');
+});
+
+test('boneco: a administradora também grava; dois bonecos ao mesmo tempo ficam os dois', async () => {
+  const t = await setup();
+  const [a, b] = await Promise.all([
+    t.act('save-character', { agentId: BILBO, character: CURLY }),
+    t.act('save-character', { agentId: GIMLI, character: { parts: { facialHair: 'beard' } } }, t.as('user', ADMIN)),
+  ]);
+  assert.equal(a.ok && b.ok, true);
+  assert.deepEqual(new Set([a.rev, b.rev]), new Set([1, 2]));
+  const back = await t.read();
+  assert.equal(back.characters.rev, 2);
+  assert.deepEqual(Object.keys(back.characters.items).sort(), [BILBO, GIMLI].sort());
+  // No mesmo boneco, vale o último.
+  await t.act('save-character', { agentId: BILBO, character: { look: 'f' } });
+  assert.deepEqual((await t.read()).characters.items[BILBO], { look: 'f' });
+});
+
+test('boneco: agente, sistema, visitante, quem saiu e outra empresa não gravam', async () => {
+  const t = await setup();
+  for (const ctx of [t.as('agent', null), t.as('system', null), t.as('user', VISITA), t.as('user', 'saiu'), t.as('user', DONO, OTHER), t.as('user', null)]) {
+    for (const [name, params] of [
+      ['save-character', { agentId: BILBO, character: CURLY }],
+      ['reset-character', { agentId: BILBO }],
+      ['replace-characters', { items: { [BILBO]: CURLY } }],
+    ]) {
+      const r = await t.act(name, params, ctx);
+      assert.equal(r.ok, false, `${name} devia recusar`);
+      assert.equal(r.code, 'forbidden');
+    }
+  }
+  assert.deepEqual((await t.read()).characters, NO_CHARS);
+});
+
+test('boneco fora do formato e código de agente inválido: recusados com a frase, nada gravado', async () => {
+  const t = await setup();
+  const bad = await t.act('save-character', { agentId: BILBO, character: { parts: { hairStyle: 'chapeu' } } });
+  assert.equal(bad.code, 'invalid');
+  assert.equal(text(bad), `No boneco de ${BILBO}, a peça hairStyle não aceita o valor chapeu.`);
+  assert.equal((await t.act('save-character', { agentId: BILBO, character: { name: 'Bilbo' } })).code, 'invalid');
+  assert.equal((await t.act('save-character', { agentId: BILBO, character: { seed: -5 } })).code, 'invalid');
+  for (const agentId of [undefined, '', '   ', 7, 'x'.repeat(81)]) {
+    assert.match(text(await t.act('save-character', { agentId, character: CURLY })), /fora do tamanho/);
+    assert.match(text(await t.act('reset-character', { agentId })), /fora do tamanho/);
+  }
+  assert.deepEqual((await t.read()).characters, NO_CHARS);
+});
+
+test('boneco vazio volta ao sorteio; voltar ao sorteio sem boneco guardado responde ok e não grava', async () => {
+  const t = await setup();
+  const none = await t.act('reset-character', { agentId: BILBO });
+  assert.deepEqual(none, { ok: true, rev: 0, items: {} });
+  await t.act('save-character', { agentId: BILBO, character: CURLY });
+  await t.act('save-character', { agentId: GIMLI, character: CURLY });
+  const empty = await t.act('save-character', { agentId: BILBO, character: { parts: {} } });
+  assert.equal(empty.rev, 3);
+  assert.deepEqual(Object.keys(empty.items), [GIMLI]);
+  const reset = await t.act('reset-character', { agentId: GIMLI });
+  assert.deepEqual([reset.ok, reset.rev, reset.items], [true, 4, {}]);
+  const again = await t.act('reset-character', { agentId: GIMLI });
+  assert.deepEqual([again.ok, again.rev], [true, 4]);
+  assert.equal((await t.read()).characters.rev, 4);
+});
+
+test('boneco de número 201: recusado; trocar um dos 200 que já existem continua valendo', async () => {
+  const t = await setup();
+  const items = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`agente-${i}`, { look: 'm' }]));
+  assert.equal((await t.act('replace-characters', { items })).ok, true);
+  const extra = await t.act('save-character', { agentId: 'agente-novo', character: CURLY });
+  assert.deepEqual([extra.ok, extra.code], [false, 'too_many']);
+  assert.equal((await t.act('save-character', { agentId: 'agente-7', character: CURLY })).ok, true);
+  assert.equal(Object.keys((await t.read()).characters.items).length, 200);
+  // O mapa importado com 201 também é recusado inteiro.
+  const big = await t.act('replace-characters', { items: { ...items, 'agente-200': CURLY } });
+  assert.equal(big.code, 'invalid');
+  assert.equal(text(big), 'São 201 bonecos; o limite é 200.');
+});
+
+test('trocar todos (Importar): grava o mapa limpo, guarda o de antes; um boneco inválido recusa tudo', async () => {
+  const t = await setup();
+  await t.act('save-character', { agentId: BILBO, character: CURLY });
+  const before = await t.read();
+  const r = await t.act('replace-characters', { items: { [GIMLI]: { parts: { facialHair: 'beard', hair: '#B0703C' } }, vazio: {} } });
+  assert.equal(r.ok, true);
+  assert.equal(r.rev, 2);
+  assert.deepEqual(r.items, { [GIMLI]: { parts: { hair: '#b0703c', facialHair: 'beard' } } });
+  assert.deepEqual((await t.read()).characters.items, r.items);
+  const prev = t.state.get(`company:${CO}::characters.prev`);
+  assert.deepEqual(prev.items, before.characters.items);
+  assert.equal(prev.rev, 1);
+  const bad = await t.act('replace-characters', { items: { [BILBO]: CURLY, outro: { parts: { hair: 'azul' } } } });
+  assert.equal(bad.code, 'invalid');
+  assert.match(text(bad), /No boneco de outro, a cor da peça hair/);
+  assert.deepEqual((await t.read()).characters, { rev: 2, items: r.items });
+  for (const items of [null, [], 'x']) assert.equal((await t.act('replace-characters', { items })).code, 'invalid');
+});
+
+test('voltar ao padrão, voltar à anterior e salvar a configuração não mexem nos bonecos', async () => {
+  const t = await setup();
+  await t.act('save-character', { agentId: BILBO, character: CURLY });
+  await t.act('save-config', { config: ROOMS, baseRev: 0 });
+  await t.act('save-config', { config: { version: 1, rooms: [] }, baseRev: 1 });
+  await t.act('restore-previous', { baseRev: 2 });
+  await t.act('reset-config', { baseRev: 3 });
+  const back = await t.read();
+  assert.equal(back.config, null);
+  assert.deepEqual(back.characters.rev, 1);
+  assert.deepEqual(Object.keys(back.characters.items), [BILBO]);
+  // E gravar boneco não mexe na configuração nem conta como conflito para ela (depois do padrão, a versão nova é a 4).
+  assert.equal((await t.act('save-config', { config: ROOMS, baseRev: 0 })).rev, 4);
+  await t.act('save-character', { agentId: GIMLI, character: CURLY });
+  assert.equal((await t.act('save-config', { config: { version: 1, rooms: [] }, baseRev: 4 })).ok, true);
+});
+
+test('código "__proto__" não troca o protótipo do mapa guardado', async () => {
+  const t = await setup();
+  const r = await t.act('save-character', { agentId: '__proto__', character: { look: 'f' } });
+  assert.equal(r.ok, true);
+  assert.equal(Object.getPrototypeOf(r.items), Object.prototype);
+  assert.deepEqual(JSON.parse(JSON.stringify((await t.read()).characters.items)), JSON.parse('{"__proto__": {"look": "f"}}'));
+  assert.equal((await t.act('reset-character', { agentId: '__proto__' })).rev, 2);
+});
