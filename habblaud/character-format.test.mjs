@@ -72,6 +72,13 @@ test('as peças novas da 0.7.1 (chapéu de mago, elmo, capuz, coroa, barba compr
   assert.equal(b.character.parts.facialHair, 'long_beard');
 });
 
+test('as peças novas da 0.9.1 (penteado para trás, barba grisalha) passam', () => {
+  const r = cleanCharacter({ look: 'm', parts: { hairStyle: 'swept_back', facialHair: 'grey_beard', accessory: 'glasses' } });
+  assert.equal(r.ok, true);
+  assert.equal(r.character.parts.hairStyle, 'swept_back');
+  assert.equal(r.character.parts.facialHair, 'grey_beard');
+});
+
 test('peça fora da lista, cor mal escrita, semente fora da faixa, chave desconhecida: recusados com a frase certa', () => {
   fails({ parts: { hairStyle: 'moicano' } }, /No boneco de Bilbo, a peça hairStyle não aceita o valor moicano\./);
   fails({ parts: { accessory: 'chapeu_de_mago' } }, /peça accessory não aceita o valor chapeu_de_mago/);

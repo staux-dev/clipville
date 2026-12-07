@@ -79,10 +79,15 @@ index d7d1411..9a08749 100644
    ]
  }
 diff --git a/client/src/art/api.ts b/client/src/art/api.ts
-index 736604d..98372bf 100644
+index 736604d..22098ff 100644
 --- a/client/src/art/api.ts
 +++ b/client/src/art/api.ts
-@@ -72,7 +72,7 @@ export type HairStyle =
+@@ -68,11 +68,11 @@ export type HeldItem = 'none' | 'coffee' | 'water' | 'papers' | 'laptop' | 'book
+ 
+ export type HairStyle =
+   | 'short' | 'buzz' | 'spiky' | 'side_part' | 'curly' | 'afro' | 'bob' | 'long' | 'ponytail' | 'bun' | 'pigtails'
+-  | 'mohawk' | 'bald' | 'wavy';
++  | 'mohawk' | 'bald' | 'wavy' | 'swept_back';
  
  export type TopStyle = 'tshirt' | 'hoodie' | 'shirt_tie' | 'sweater' | 'jacket' | 'blouse' | 'polo';
  
@@ -96,7 +101,7 @@ index 736604d..98372bf 100644
    look: 'f' | 'm';
    /** (Opcional, aditivo) Barba/bigode — só sorteado para look 'm'. Ausente = sem pelos faciais. */
 -  facialHair?: 'none' | 'stubble' | 'beard' | 'mustache' | 'goatee';
-+  facialHair?: 'none' | 'stubble' | 'beard' | 'mustache' | 'goatee' | 'long_beard';
++  facialHair?: 'none' | 'stubble' | 'beard' | 'mustache' | 'goatee' | 'long_beard' | 'grey_beard';
    /** (Opcional, aditivo) Parte de baixo da roupa. Ausente = calça. */
    bottomStyle?: 'pants' | 'shorts' | 'skirt';
  }
@@ -124,11 +129,100 @@ index 6c99bee..1dabb0d 100644
      if (a.accessory === 'bow' && SHORT_HAIR.includes(value)) return tr('Não combina com o laço');
    }
    return undefined;
+diff --git a/client/src/art/character/hair.ts b/client/src/art/character/hair.ts
+index 6e3d98f..42c62a2 100644
+--- a/client/src/art/character/hair.ts
++++ b/client/src/art/character/hair.ts
+@@ -797,6 +797,73 @@ export const HAIR: Readonly<Record<HairStyle, Readonly<Record<HeadView, HairLaye
+       ]),
+     },
+   },
++  // Clipville 0.9.1: penteado para trás. A testa fica à mostra (a linha do cabelo do rabo de cavalo, sem repartido nem
++  // franja), e o comprimento cai atrás das orelhas até perto do queixo, mais curto que o longo.
++  swept_back: {
++    down: {
++      front: t(0, 2, [
++        '....oooooo....',
++        '..oohhhhhooo..',
++        '.ohhHHhhhoood.',
++        'ohhhhhhhoooodd',
++        'ohoooooooooodd',
++        'oo..........dd',
++        'oo..........dd',
++        'oh..........dd',
++        'oo..........dd',
++        'oh..........od',
++        'oo..........dd',
++        'od..........dd',
++        '.d..........d.',
++      ]),
++      back: t(-1, 8, [
++        'oooooooooooooodd',
++        'oooooooooooooodd',
++        'oooooooooooooodd',
++        'oooooooooooooodd',
++        'oooooooooooooodd',
++        'oooooooooooooodd',
++        'dooooooooooooddd',
++        '.ddoooooooooddd.',
++      ]),
++    },
++    up: {
++      front: t(0, 2, [
++        '....oooooo....',
++        '..oohhhhhooo..',
++        '.ohhHHhhhoood.',
++        'ohhhhhhhoooodd',
++        'ohhooooooooodd',
++        'oooooooooooodd',
++        'ohoooooooooodd',
++        'oooooooooooodd',
++        'ohoooooooooodd',
++        'oooooooooooddd',
++        'oooooooooooddd',
++        'ooooooooooodd.',
++        'dooooooooooddd',
++        '.ddooooooodd..',
++        '...dddddddd...',
++      ]),
++    },
++    side: {
++      front: t(0, 2, [
++        '....oooooo....',
++        '..oohhhhhooo..',
++        '.ohhHHhhhoood.',
++        'oohhhhhhoooodd',
++        'ohoooooooooodd',
++        'o..ooooooooodd',
++        '......oooooodd',
++        '......ohoooodd',
++        '.......ooooodd',
++        '.......ohoood.',
++        '.......oooodd.',
++        '.......oooodd.',
++        '........ddd...',
++      ]),
++    },
++  },
+ };
+ 
+ /** Estilos cuja textura recebe pontilhado de cachos. */
 diff --git a/client/src/art/character/render.ts b/client/src/art/character/render.ts
-index 4b9d89d..18f7296 100644
+index 4b9d89d..4d98d45 100644
 --- a/client/src/art/character/render.ts
 +++ b/client/src/art/character/render.ts
-@@ -709,6 +709,16 @@ function drawFacialHair(dc: Dc): void {
+@@ -685,7 +685,9 @@ function drawHead(dc: Dc): void {
+ }
+ 
+ function drawFacialHair(dc: Dc): void {
+-  const style = dc.a.facialHair ?? 'none';
++  const raw = dc.a.facialHair ?? 'none';
++  // Clipville 0.9.1: a barba grisalha é desenhada como a barba cheia, com o queixo grisalho por cima (no fim).
++  const style = raw === 'grey_beard' ? 'beard' : raw;
+   if (style === 'none' || dc.r.view === 'up') return;
+   const { b, p, r } = dc;
+   const ox = HX + r.lean;
+@@ -709,6 +711,16 @@ function drawFacialHair(dc: Dc): void {
        put(5, 13, c);
        put(8, 13, cd);
        for (let cx = 5; cx <= 8; cx++) put(cx, 14, cx > 6 ? cd : c);
@@ -145,7 +239,7 @@ index 4b9d89d..18f7296 100644
      }
    } else {
      if (style === 'beard' || style === 'stubble') {
-@@ -724,6 +734,13 @@ function drawFacialHair(dc: Dc): void {
+@@ -724,6 +736,26 @@ function drawFacialHair(dc: Dc): void {
        put(1, 13, c);
        put(2, 14, c);
        put(3, 14, cd);
@@ -156,10 +250,23 @@ index 4b9d89d..18f7296 100644
 +      const rows: [number, number, number][] = [[14, 1, 8], [15, 1, 6], [16, 1, 6], [17, 2, 5], [18, 2, 4], [19, 3, 3]];
 +      for (const [cy, x0, x1] of rows) for (let cx = x0; cx <= x1; cx++) put(cx, cy, cx > 4 ? cd : c);
 +      for (const [cx, cy] of [[2, 15], [3, 17]]) put(cx, cy, p.hair.lt);
++    }
++  }
++  if (raw === 'grey_beard') {
++    const grey = mix(p.hair.base, '#b0b0b0', 0.65);
++    const mid = mix(p.hair.base, '#8a8a8a', 0.5);
++    if (r.view === 'down') {
++      for (let cx = 5; cx <= 8; cx++) put(cx, 14, grey);
++      put(4, 14, mid);
++      put(9, 14, mid);
++    } else {
++      put(2, 14, grey);
++      put(3, 14, grey);
++      put(4, 14, mid);
      }
    }
  }
-@@ -855,6 +872,59 @@ function drawAccessory(dc: Dc): void {
+@@ -855,6 +887,59 @@ function drawAccessory(dc: Dc): void {
        else b.stamp(rows, ox + 7, oy + 1, pal);
        break;
      }
@@ -434,18 +541,20 @@ index dae89d6..e6f7328 100644
    }
  }
 diff --git a/client/src/ui/character-model.ts b/client/src/ui/character-model.ts
-index ffaf92c..0335b32 100644
+index ffaf92c..c03cb1e 100644
 --- a/client/src/ui/character-model.ts
 +++ b/client/src/ui/character-model.ts
-@@ -80,7 +80,7 @@ export const EDITOR_GROUPS: readonly { title: string; rows: readonly EditorRow[]
+@@ -80,8 +80,8 @@ export const EDITOR_GROUPS: readonly { title: string; rows: readonly EditorRow[]
  const STYLE_LABELS: Partial<Record<PartKey, Readonly<Record<string, string>>>> = {
    hairStyle: {
      short: tr('Curto'), buzz: tr('Raspado'), spiky: tr('Espetado'), side_part: tr('Repartido'), curly: tr('Cacheado'), afro: tr('Black power'),
 -    bob: tr('Chanel'), long: tr('Longo'), ponytail: tr('Rabo de cavalo'), bun: tr('Coque'), pigtails: 'Maria-chiquinha', mohawk: tr('Moicano'),
+-    bald: tr('Careca'), wavy: tr('Ondulado'),
 +    bob: tr('Chanel'), long: tr('Longo'), ponytail: tr('Rabo de cavalo'), bun: tr('Coque'), pigtails: tr('Maria-chiquinha'), mohawk: tr('Moicano'),
-     bald: tr('Careca'), wavy: tr('Ondulado'),
++    bald: tr('Careca'), wavy: tr('Ondulado'), swept_back: tr('Penteado para trás'),
    },
    topStyle: {
+     tshirt: tr('Camiseta'), hoodie: tr('Moletom'), shirt_tie: tr('Camisa e gravata'), sweater: tr('Suéter'), jacket: tr('Jaqueta'),
 @@ -90,9 +90,12 @@ const STYLE_LABELS: Partial<Record<PartKey, Readonly<Record<string, string>>>> =
    bottomStyle: { pants: tr('Calça'), shorts: tr('Bermuda'), skirt: tr('Saia') },
    accessory: {
@@ -455,7 +564,7 @@ index ffaf92c..0335b32 100644
 +  },
 +  facialHair: {
 +    none: tr('Sem barba'), stubble: tr('Por fazer'), beard: tr('Barba'), mustache: tr('Bigode'), goatee: tr('Cavanhaque'),
-+    long_beard: tr('Barba comprida'),
++    long_beard: tr('Barba comprida'), grey_beard: tr('Barba grisalha'),
    },
 -  facialHair: { none: tr('Sem barba'), stubble: tr('Por fazer'), beard: tr('Barba'), mustache: tr('Bigode'), goatee: tr('Cavanhaque') },
  };
@@ -1115,7 +1224,7 @@ index 9d1f490..517c728 100644
      this.sidebarBtn.setAttribute('aria-pressed', String(this.ctx.isPanelOpen('sidebar')));
      this.feedBtn.setAttribute('aria-pressed', String(this.ctx.isPanelOpen('feed')));
 diff --git a/client/src/ui/usage.ts b/client/src/ui/usage.ts
-index 35f34d0..76e4513 100644
+index 35f34d0..a62b6ab 100644
 --- a/client/src/ui/usage.ts
 +++ b/client/src/ui/usage.ts
 @@ -7,6 +7,9 @@
@@ -1197,18 +1306,20 @@ index 35f34d0..76e4513 100644
      updateAccountChip(r.chip, a);
      setStyleVar(card, '--acc', a.color);
      setText(r.name, a.name);
-@@ -371,7 +384,9 @@ export class UsageCards {
+@@ -371,7 +384,11 @@ export class UsageCards {
          r.state,
          codex
            ? tr('Atualizado {0}: o Codex só grava o uso enquanto alguma sessão roda.', [age])
 -          : tr('Números de {0}: podem não refletir o uso atual.', [age]),
 +          : clip
-+            ? tr('Medido {0}: o número muda quando um agente roda.', [age])
++            ? a.clipville?.meter
++              ? tr('Medido {0} pelo medidor do escritório.', [age])
++              : tr('Medido {0}: o número muda quando um agente roda.', [age])
 +            : tr('Números de {0}: podem não refletir o uso atual.', [age]),
        );
      }
  
-@@ -381,7 +396,7 @@ export class UsageCards {
+@@ -381,7 +398,7 @@ export class UsageCards {
      setText(r.msgLong, msgLong);
      setText(r.msgShort, msgShort);
      setHidden(r.msg, state !== 'empty' && state !== 'noquota');
@@ -1217,7 +1328,7 @@ index 35f34d0..76e4513 100644
      r.msg.classList.toggle('is-noquota', state === 'noquota');
      setTitle(r.msg, state === 'noquota' ? codexUsageNote(a, now) : '');
      setText(r.howLong, codex ? tr('Como funciona') : tr('Como ativar'));
-@@ -396,11 +411,15 @@ export class UsageCards {
+@@ -396,11 +413,15 @@ export class UsageCards {
      setText(r.tipTitle, `${a.name}${codex && !/codex/i.test(a.name) ? ' · Codex' : ''}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`);
      const rows: [string, string][] = [];
      if (codex) rows.push([tr('Ferramenta'), 'Codex']);
@@ -1236,7 +1347,17 @@ index 35f34d0..76e4513 100644
      const u = a.usage;
      if (u && (u.fiveHour || u.sevenDay)) {
        rows.push([tr('Sessão de 5 h'), five?.summary ?? '—']);
-@@ -427,6 +446,18 @@ export class UsageCards {
+@@ -413,7 +434,8 @@ export class UsageCards {
+     }
+     if (u && state === 'noquota') rows.push([tr('Cota'), tr('sem cota nem créditos agora')]);
+     if (u && (state !== 'empty' || codex)) {
+-      rows.push([tr('Origem'), sourceLabel(u)]);
++      // Clipville 0.9.1: o número pode vir do medidor do escritório, e não da rodada de um agente.
++      rows.push([tr('Origem'), a.clipville?.meter ? tr('medidor do escritório') : sourceLabel(u)]);
+       rows.push([tr('Atualizado'), relativeTime(u.fetchedAt, now)]);
+     }
+     syncRows(r.tipRows, rows);
+@@ -427,6 +449,18 @@ export class UsageCards {
        return;
      }
  
@@ -1370,19 +1491,24 @@ index f75359c..6b7e48f 100644
    ctx.fillStyle = '#8d96a3';
    ctx.fillRect(1, 31, 12, 2);
 diff --git a/shared/appearance.ts b/shared/appearance.ts
-index 6ee97ac..68f3333 100644
+index 6ee97ac..9220777 100644
 --- a/shared/appearance.ts
 +++ b/shared/appearance.ts
-@@ -6,8 +6,10 @@ export const HAIR_STYLES = [
-   'short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy',
+@@ -3,11 +3,14 @@
+ // (client/src/art/character/appearance.ts, editorOptions); aqui fica só o formato. Puro: sem Node nem DOM.
+ 
+ export const HAIR_STYLES = [
+-  'short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy',
++  'short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy', 'swept_back',
  ] as const;
  export const TOP_STYLES = ['tshirt', 'hoodie', 'shirt_tie', 'sweater', 'jacket', 'blouse', 'polo'] as const;
 -export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow'] as const;
 -export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee'] as const;
 +// Clipville 0.7.1: chapéu de mago, elmo, capuz, coroa e barba comprida, no fim das listas. Só o editor os oferece: o
-+// sorteio continua igual (appearance-flat.ts, ACC_W e FACIAL_W).
++// sorteio continua igual (appearance-flat.ts, ACC_W e FACIAL_W). Clipville 0.9.1: penteado para trás e barba grisalha,
++// também no fim das listas e também fora do sorteio (HAIR_W e FACIAL_W).
 +export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow', 'wizard_hat', 'helmet', 'hood', 'crown'] as const;
-+export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee', 'long_beard'] as const;
++export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee', 'long_beard', 'grey_beard'] as const;
  export const BOTTOM_STYLES = ['pants', 'shorts', 'skirt'] as const;
  
  /** Peças escolhidas no editor, aplicadas por cima da aparência sorteada pela `seed`. Cores em `#rrggbb`. */
@@ -1455,10 +1581,10 @@ index 6c8cde9..35b31ab 100644
  
  export interface OfficeSnapshot {
 diff --git a/shared/world/appearance-flat.ts b/shared/world/appearance-flat.ts
-index d566e00..9f23845 100644
+index d566e00..5526cd1 100644
 --- a/shared/world/appearance-flat.ts
 +++ b/shared/world/appearance-flat.ts
-@@ -90,6 +90,11 @@ export const ACC_COLORS: Record<Accessory, readonly string[]> = {
+@@ -90,12 +90,20 @@ export const ACC_COLORS: Record<Accessory, readonly string[]> = {
    beanie: ['#e2604f', '#efb54a', '#4bab72', '#8d66cf', '#3d4352', '#36b0b0'],
    earrings: ['#f2c14e', '#d9dde3'],
    bow: ['#e2604f', '#e47aa8', '#efb54a', '#4a86d8', '#8d66cf'],
@@ -1470,14 +1596,24 @@ index d566e00..9f23845 100644
  };
  const LANYARDS = ['#f2b33d', '#e2604f', '#4a86d8', '#4bab72', '#8d66cf', '#36b0b0'] as const;
  
-@@ -111,12 +116,16 @@ const TOP_W: Record<'f' | 'm', Weights<TopStyle>> = {
+ type Weights<T extends string> = Readonly<Record<T, number>>;
+ 
+-const HAIR_W: Record<'f' | 'm', Weights<HairStyle>> = {
++/** Clipville 0.9.1: o penteado para trás fica fora do sorteio, e as sementes de antes dão o mesmo boneco. */
++type SeedHairStyle = Exclude<HairStyle, 'swept_back'>;
++
++const HAIR_W: Record<'f' | 'm', Weights<SeedHairStyle>> = {
+   m: {
+     short: 16, buzz: 9, spiky: 9, side_part: 12, curly: 9, afro: 6, bob: 2, long: 4, ponytail: 3, bun: 4,
+     pigtails: 0.4, mohawk: 4, bald: 5, wavy: 9,
+@@ -111,12 +119,16 @@ const TOP_W: Record<'f' | 'm', Weights<TopStyle>> = {
    f: { tshirt: 17, hoodie: 14, shirt_tie: 5, sweater: 14, jacket: 12, blouse: 20, polo: 8 },
  };
  
 -const ACC_W: Record<'f' | 'm', Weights<Accessory>> = {
 +/** Clipville 0.7.1: o sorteio não conhece as peças novas, e as sementes de antes dão o mesmo boneco. */
 +type SeedAccessory = Exclude<Accessory, 'wizard_hat' | 'helmet' | 'hood' | 'crown'>;
-+type SeedFacialHair = Exclude<FacialHair, 'long_beard'>;
++type SeedFacialHair = Exclude<FacialHair, 'long_beard' | 'grey_beard'>;
 +
 +const ACC_W: Record<'f' | 'm', Weights<SeedAccessory>> = {
    m: { none: 40, glasses: 18, sunglasses: 4, headphones: 13, cap: 7, beanie: 6, earrings: 2, bow: 0.3 },
@@ -1490,24 +1626,37 @@ index d566e00..9f23845 100644
    m: { pants: 88, shorts: 12, skirt: 0 },
    f: { pants: 62, shorts: 10, skirt: 28 },
 diff --git a/shared/world/protocol.ts b/shared/world/protocol.ts
-index 28b743b..640bc5f 100644
+index 28b743b..12dacba 100644
 --- a/shared/world/protocol.ts
 +++ b/shared/world/protocol.ts
-@@ -32,8 +32,8 @@ export const HAIR_STYLES = [
-   'short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy',
+@@ -29,11 +29,11 @@
+ // ---------------------------------------------------------------------------------------------------------------
+ 
+ export const HAIR_STYLES = [
+-  'short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy',
++  'short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy', 'swept_back',
  ] as const;
  export const TOP_STYLES = ['tshirt', 'hoodie', 'shirt_tie', 'sweater', 'jacket', 'blouse', 'polo'] as const;
 -export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow'] as const;
 -export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee'] as const;
 +export const ACCESSORIES = ['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow', 'wizard_hat', 'helmet', 'hood', 'crown'] as const;
-+export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee', 'long_beard'] as const;
++export const FACIAL_HAIR = ['none', 'stubble', 'beard', 'mustache', 'goatee', 'long_beard', 'grey_beard'] as const;
  export const BOTTOM_STYLES = ['pants', 'shorts', 'skirt'] as const;
  
  /** Aparência achatada (cores em `#rrggbb` e estilos), sem a semente. */
 diff --git a/shared/world/schema.json b/shared/world/schema.json
-index e704222..6d84a26 100644
+index e704222..4f65935 100644
 --- a/shared/world/schema.json
 +++ b/shared/world/schema.json
+@@ -84,7 +84,7 @@
+         "skin": { "$ref": "#/$defs/color" },
+         "hair": { "$ref": "#/$defs/color" },
+         "hairStyle": {
+-          "enum": ["short", "buzz", "spiky", "side_part", "curly", "afro", "bob", "long", "ponytail", "bun", "pigtails", "mohawk", "bald", "wavy"]
++          "enum": ["short", "buzz", "spiky", "side_part", "curly", "afro", "bob", "long", "ponytail", "bun", "pigtails", "mohawk", "bald", "wavy", "swept_back"]
+         },
+         "eyes": { "$ref": "#/$defs/color" },
+         "top": { "$ref": "#/$defs/color" },
 @@ -93,9 +93,9 @@
          "bottom": { "$ref": "#/$defs/color" },
          "bottomStyle": { "enum": ["pants", "shorts", "skirt"] },
@@ -1516,7 +1665,7 @@ index e704222..6d84a26 100644
 +        "accessory": { "enum": ["none", "glasses", "sunglasses", "headphones", "cap", "beanie", "earrings", "bow", "wizard_hat", "helmet", "hood", "crown"] },
          "accessoryColor": { "$ref": "#/$defs/color" },
 -        "facialHair": { "enum": ["none", "stubble", "beard", "mustache", "goatee"] }
-+        "facialHair": { "enum": ["none", "stubble", "beard", "mustache", "goatee", "long_beard"] }
++        "facialHair": { "enum": ["none", "stubble", "beard", "mustache", "goatee", "long_beard", "grey_beard"] }
        }
      }
    }

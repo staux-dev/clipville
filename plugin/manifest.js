@@ -19,6 +19,13 @@
 // mais recente, e a fileira de rostos de quem está com o Clipville aberto. O processo de fundo ganha a ação "presence"
 // (guarda só na memória quem avisou nos últimos 90 segundos e confere na lista de membros que é uma pessoa da empresa).
 // As permissões não mudam.
+// Versão 0.9.1: o medidor de uso (meter/meter.mjs, opcional, fora do Paperclip) grava os números de cada conta numa
+// pasta, e o processo de fundo lê essa pasta e manda os números junto com a resposta da presença, só para quem é da
+// empresa. A presença passa a contar cada aba separada. Peças novas do boneco: penteado para trás e barba grisalha.
+// Ler a pasta é leitura de arquivo do próprio processo, não permissão do Paperclip: as permissões não mudam.
+// Versão 0.9.2: quem não vê a conta pessoal de outra pessoa (no Paperclip, só o dono a vê) passa a ver o cartão dela
+// pelo código que o agente informa, com o nome da configuração e os números do medidor. Só a tela muda; as permissões
+// não mudam.
 //
 // Cuidado ao mudar as permissões (capabilities): o Paperclip 2026.1117.0 recusa atualizar uma extensão que pede
 // permissão nova, e a tentativa ainda a desliga. O caminho é desinstalar sem apagar os dados e instalar de novo
@@ -26,7 +33,7 @@
 export default {
   id: "clipville",
   apiVersion: 1,
-  version: "0.9.0",
+  version: "0.9.2",
   displayName: "Clipville",
   description:
     "Your agents' office in pixel art: who is working, on what, and who is waiting for you. Built on the Habblaud office view (MIT, Márcio Junior), wired to Paperclip data. By Staux.",

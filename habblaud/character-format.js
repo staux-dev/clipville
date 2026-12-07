@@ -18,10 +18,10 @@
 // As frases de erro saem em português, com lacunas {0}, {1}: a tela as passa por tr() (o inglês está em locale-en.ts).
 // A lacuna {0} é sempre o agente (o código dele; a tela troca pelo nome quando sabe).
 
-export const HAIR_STYLES = Object.freeze(['short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy']);
+export const HAIR_STYLES = Object.freeze(['short', 'buzz', 'spiky', 'side_part', 'curly', 'afro', 'bob', 'long', 'ponytail', 'bun', 'pigtails', 'mohawk', 'bald', 'wavy', 'swept_back']);
 export const TOP_STYLES = Object.freeze(['tshirt', 'hoodie', 'shirt_tie', 'sweater', 'jacket', 'blouse', 'polo']);
 export const ACCESSORIES = Object.freeze(['none', 'glasses', 'sunglasses', 'headphones', 'cap', 'beanie', 'earrings', 'bow', 'wizard_hat', 'helmet', 'hood', 'crown']);
-export const FACIAL_HAIR = Object.freeze(['none', 'stubble', 'beard', 'mustache', 'goatee', 'long_beard']);
+export const FACIAL_HAIR = Object.freeze(['none', 'stubble', 'beard', 'mustache', 'goatee', 'long_beard', 'grey_beard']);
 export const BOTTOM_STYLES = Object.freeze(['pants', 'shorts', 'skirt']);
 
 /** As peças, na ordem fixa do Habblaud (PART_KEYS): o boneco limpo sai nesta ordem. */

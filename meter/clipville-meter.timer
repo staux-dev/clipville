@@ -1,0 +1,12 @@
+# Clipville: chama o medidor de uso (clipville-meter.service) de 5 em 5 minutos, a primeira vez 2 minutos depois de o
+# servidor ligar.
+[Unit]
+Description=Clipville: mede o uso da assinatura do Claude a cada 5 minutos
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

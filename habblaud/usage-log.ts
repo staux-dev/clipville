@@ -116,3 +116,33 @@ function windowOf(v: unknown): UsageReadingWindow | undefined {
   if (typeof resetsAt === 'number' && Number.isFinite(resetsAt) && resetsAt > 0) out.resetsAt = resetsAt * 1000;
   return out;
 }
+
+/**
+ * Clipville 0.9.1: as leituras do medidor de uso (meter/meter.mjs) que o processo de fundo manda junto com a presença,
+ * pelo id da conta no retrato ("cv:<conexão>"), ou null se a resposta não as trouxer (processo de fundo de antes da
+ * 0.9.1). O processo de fundo já conferiu o formato; aqui ele é conferido de novo, porque vem de fora da tela. No medidor,
+ * `utilization` já vem de 0 a 100 e as horas em ms.
+ */
+export function meterReadings(v: unknown): Map<string, UsageReading> | null {
+  if (!Array.isArray(v)) return null;
+  const out = new Map<string, UsageReading>();
+  for (const raw of v.slice(0, 20)) {
+    const m = (raw ?? {}) as { connectionId?: unknown; measuredAt?: unknown; fiveHour?: unknown; sevenDay?: unknown };
+    if (typeof m.connectionId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(m.connectionId)) continue;
+    if (typeof m.measuredAt !== 'number' || !Number.isFinite(m.measuredAt) || m.measuredAt <= 0) continue;
+    const fiveHour = meterWindow(m.fiveHour);
+    const sevenDay = meterWindow(m.sevenDay);
+    if (!fiveHour && !sevenDay) continue;
+    out.set(`cv:${m.connectionId}`, { ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}), fetchedAt: m.measuredAt });
+  }
+  return out;
+}
+
+function meterWindow(v: unknown): UsageReadingWindow | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const { utilization, resetsAt } = v as { utilization?: unknown; resetsAt?: unknown };
+  if (typeof utilization !== 'number' || !Number.isFinite(utilization)) return undefined;
+  const out: UsageReadingWindow = { utilization: Math.min(100, Math.max(0, utilization)) };
+  if (typeof resetsAt === 'number' && Number.isFinite(resetsAt) && resetsAt > 0) out.resetsAt = resetsAt;
+  return out;
+}

@@ -40,7 +40,8 @@ git clean -fdq -e node_modules
 #     renomear sala e os textos em inglês; desde a 0.7.0, o editor do boneco sem o campo de nome, com "Feminino" e
 #     "Masculino" e o lápis para quem pode mudar o escritório; desde a 0.7.1, as peças novas do boneco e o tr() que passa
 #     também os textos trocados pelo dicionário; desde a 0.8.0, o painel "Meu dia" com os números do Clipville; desde a
-#     0.9.0, os cartões de uso do plano com a origem "clipville", preenchidos pela ponte) e os caminhos de arquivos
+#     0.9.0, os cartões de uso do plano com a origem "clipville", preenchidos pela ponte; desde a 0.9.1, a origem "medidor
+#     do escritório" na dica do cartão e as peças "penteado para trás" e "barba grisalha") e os caminhos de arquivos
 #     relativos, porque a tela mora em /_plugins/<id>/ui/office/ e não na raiz do site. Se o
 #     remendo não encaixar, a montagem para aqui.
 git apply --whitespace=nowarn "$PATCH"
@@ -63,12 +64,14 @@ fi
 # Antes, desde a 0.7.0: as listas de peças do boneco (character-format.js) têm de ser as mesmas do Habblaud desta
 # versão; se uma versão nova do Habblaud mudar uma lista, a montagem para aqui. Desde a 0.8.0, também os testes do
 # histórico do "Meu dia" e da linha do tempo (history.test.ts) têm de passar; desde a 0.9.0, também os da leitura do uso
-# do plano no registro da rodada (usage-log.test.ts).
+# do plano no registro da rodada (usage-log.test.ts); desde a 0.9.1, também os do medidor de uso (meter.test.mjs) e os do
+# processo de fundo (worker.test.mjs: configuração, bonecos, presença por aba e a leitura da pasta do medidor).
 rm -rf "$OUT"; mkdir -p "$OUT/dist/ui"
 docker run --rm --user 0:0 \
   -v "$HB":/app -v "$SRC":/src:ro -v "$OUT":/out -v "$PC_MODULES":/pc:ro -w /app \
   -e NODE_PATH=/pc -e npm_config_update_notifier=false "$IMAGE" sh -ec '
     CV_HABBLAUD=/app node --test --test-reporter=dot /src/habblaud/character-format.test.mjs
+    node --test --test-reporter=dot /src/meter/meter.test.mjs /src/plugin/worker.test.mjs
     npm ci --include=dev --ignore-scripts --no-audit --no-fund --loglevel=error
     ./node_modules/.bin/vitest run client/src/clipville/history.test.ts client/src/clipville/usage-log.test.ts
     ./node_modules/.bin/tsc --noEmit -p tsconfig.json

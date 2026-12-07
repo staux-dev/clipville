@@ -2,9 +2,11 @@
 // (salas, quem fica em cada uma, nomes das contas de IA) no próprio Paperclip, separada por empresa, e é quem decide
 // se um pedido de gravação passa. Desde a 0.7.0 (etapa 4) guarda também o boneco de cada agente, numa gaveta própria
 // ao lado da configuração. Desde a 0.9.0 sabe também quem está com o Clipville aberto (a presença), só na memória.
+// Desde a 0.9.1 lê os números do medidor de uso (meter/meter.mjs), um arquivo por conta numa pasta, e os manda junto
+// com a presença, só para quem é da empresa da leitura.
 // O resto da tela continua lendo o Paperclip pelo navegador de quem abre a página.
-// O build empacota o SDK do Paperclip e os formatos (../habblaud/office-format.js e character-format.js) junto
-// (worker.js).
+// O build empacota o SDK do Paperclip e os formatos (../habblaud/office-format.js, character-format.js e
+// meter-format.js) junto (worker.js).
 //
 // Travas:
 // - só pessoa grava: o Paperclip entrega quem pede (actor.type "user", "agent" ou "system"), montado por ele, e tudo o
@@ -14,9 +16,12 @@
 //   é conferido na lista de membros a cada gravação;
 // - a empresa é a que o Paperclip conferiu e mandou junto (params.companyId), nunca a do corpo do pedido;
 // - a configuração e os bonecos são conferidos inteiros antes de gravar, e o log não leva o conteúdo.
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { definePlugin, runWorker } from "@paperclipai/plugin-sdk";
 import { cleanConfig } from "../habblaud/office-format.js";
 import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, cleanCharacters } from "../habblaud/character-format.js";
+import { METER_LIMITS, cleanMeterReading } from "../habblaud/meter-format.js";
 
 const KEY = "config";
 const PREV = "config.prev";
@@ -232,11 +237,15 @@ const plugin = definePlugin({
     // Cada tela aberta avisa "estou aqui" a cada 30 segundos e na hora em que a aba muda de visibilidade; a resposta é
     // quem mais está com o Clipville aberto na mesma empresa. Tudo só na memória deste processo: nada vai para o banco
     // nem para arquivo, e depois de um reinício a lista se refaz no próximo aviso de cada tela. Quem é a pessoa e a
-    // empresa vêm do Paperclip (person()); do pedido, só se aceita "aba à vista ou não". Se a mesma pessoa abrir o
-    // Clipville em duas abas, vale o último aviso.
+    // empresa vêm do Paperclip (person()); do pedido, só se aceita "aba à vista ou não" e o código da aba. Desde a
+    // 0.9.1, cada aba conta separada: a pessoa aparece à vista se qualquer aba dela estiver à vista (antes valia o último
+    // aviso, e a aba de trás deixava o rosto cinza com a da frente aberta).
     const PRESENCE_TTL_MS = 90_000;
     const MEMBERS_TTL_MS = 60_000;
-    /** Por empresa: código da pessoa -> { at, since, visible } (horas em ms). */
+    /** Abas guardadas por pessoa: a mais antiga sai quando passa disso. */
+    const TABS_MAX = 10;
+    const TAB_ID = /^[A-Za-z0-9-]{1,64}$/;
+    /** Por empresa: código da pessoa -> { since, tabs: Map<código da aba, { at, visible }> } (horas em ms). */
     const presence = new Map();
     /**
      * Os membros ativos de cada empresa, guardados por 60 segundos só para a presença (dois avisos por minuto por tela).
@@ -257,6 +266,41 @@ const plugin = definePlugin({
       return ids;
     }
 
+    // ---------------------------------------------------------------- o medidor de uso (0.9.1)
+    // O medidor (meter/meter.mjs, um programa sem IA fora do Paperclip) grava um arquivo por conta numa pasta. Aqui a
+    // pasta é só lida, no máximo a cada 10 segundos, cada arquivo é conferido (meter-format.js) e os números vão junto
+    // com a resposta da presença, só para quem é da empresa da leitura. Sem a pasta, a instalação não tem medidor, e o
+    // cartão de uso continua vindo só das rodadas dos agentes.
+    const METER_SCAN_MS = 10_000;
+    let meterScanAt = 0;
+    let meterReadings = [];
+
+    async function meterFor(companyId, now) {
+      if (now - meterScanAt >= METER_SCAN_MS) {
+        meterScanAt = now;
+        const dir = process.env.CLIPVILLE_USAGE_DIR || "/var/lib/clipville-usage";
+        const found = [];
+        try {
+          const names = (await readdir(dir)).filter((n) => n.endsWith(".json")).sort().slice(0, METER_LIMITS.files);
+          for (const name of names) {
+            try {
+              const path = join(dir, name);
+              const info = await stat(path);
+              if (!info.isFile() || info.size > METER_LIMITS.bytes) continue;
+              const reading = cleanMeterReading(JSON.parse(await readFile(path, "utf8")));
+              if (reading) found.push(reading);
+            } catch {
+              // Arquivo fora do formato ou trocado no meio da leitura: fica de fora desta vez.
+            }
+          }
+        } catch {
+          // Sem a pasta: esta instalação não tem medidor.
+        }
+        meterReadings = found;
+      }
+      return meterReadings.filter((r) => r.companyId === companyId).map(({ companyId: _company, ...r }) => r);
+    }
+
     ctx.actions.register("presence", async (params, context) => {
       const who = person(params, context);
       if (!who.ok) return who;
@@ -265,17 +309,31 @@ const plugin = definePlugin({
       if (!members.has(who.userId)) return { ok: false, code: "forbidden" };
       let company = presence.get(who.companyId);
       if (!company) presence.set(who.companyId, (company = new Map()));
-      for (const [userId, p] of company) if (now - p.at > PRESENCE_TTL_MS || !members.has(userId)) company.delete(userId);
-      const mine = company.get(who.userId);
-      company.set(who.userId, { at: now, since: mine?.since ?? now, visible: params?.visible === true });
-      // Por ordem de chegada; sem a hora do último aviso, que a tela não precisa.
+      for (const [userId, p] of company) {
+        if (!members.has(userId)) {
+          company.delete(userId);
+          continue;
+        }
+        for (const [tab, t] of p.tabs) if (now - t.at > PRESENCE_TTL_MS) p.tabs.delete(tab);
+        if (!p.tabs.size) company.delete(userId);
+      }
+      let mine = company.get(who.userId);
+      if (!mine) company.set(who.userId, (mine = { since: now, tabs: new Map() }));
+      // Tela de antes da 0.9.1 (sem código de aba): conta como uma aba só.
+      const tab = typeof params?.tab === "string" && TAB_ID.test(params.tab) ? params.tab : "-";
+      if (!mine.tabs.has(tab) && mine.tabs.size >= TABS_MAX) {
+        const oldest = [...mine.tabs].sort((a, b) => a[1].at - b[1].at)[0];
+        if (oldest) mine.tabs.delete(oldest[0]);
+      }
+      mine.tabs.set(tab, { at: now, visible: params?.visible === true });
+      // Por ordem de chegada; sem a hora do último aviso nem as abas, que a tela não precisa.
       const people = [...company]
         .sort((a, b) => a[1].since - b[1].since)
-        .map(([userId, p]) => ({ userId, visible: p.visible, since: new Date(p.since).toISOString() }));
-      return { ok: true, people };
+        .map(([userId, p]) => ({ userId, visible: [...p.tabs.values()].some((t) => t.visible), since: new Date(p.since).toISOString() }));
+      return { ok: true, people, usage: await meterFor(who.companyId, now) };
     });
 
-    ctx.logger.info("Clipville 0.9.0 pronto: guarda a configuração do escritório e os bonecos, e sabe quem está com o Clipville aberto; a tela lê o Paperclip pelo navegador de quem abre a página.");
+    ctx.logger.info("Clipville 0.9.2 pronto: guarda a configuração do escritório e os bonecos, sabe quem está com o Clipville aberto e repassa os números do medidor de uso; a tela lê o Paperclip pelo navegador de quem abre a página.");
   },
 });
 

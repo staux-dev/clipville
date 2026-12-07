@@ -722,8 +722,8 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
     'In the agent\'s panel, tokens come in three periods (today, 7 days and all time) and three columns: "New input" is text read for the first time, "Cache read" is what came back from the cache (almost always the largest and cheapest part) and "Output" is what the model wrote.',
   '"Pela tabela da API" é quanto as rodadas custariam sem assinatura. "Cobrado de verdade" é só o que passou por chave de API.':
     '"At API prices" is what the runs would cost without a subscription. "Actually charged" is only what went through an API key.',
-  'O cartão de cada conta de assinatura do Claude, na barra de cima, mostra o uso do plano: a janela de 5 horas e a da semana, com quando cada uma renova. O número é o que a Anthropic informou na última rodada de um agente nessa conta, e é da conta inteira (inclui o que ela usou fora do escritório). Ele muda quando um agente roda; passe o mouse para ver de qual rodada ele veio.':
-    "The card for each Claude subscription account, in the top bar, shows plan usage: the 5-hour window and the weekly one, with when each one resets. The number is what Anthropic reported on an agent's last run on that account, and it covers the whole account (including what it used outside the office). It changes when an agent runs; hover over it to see which run it came from.",
+  'O cartão de cada conta de assinatura do Claude, na barra de cima, mostra o uso do plano: a janela de 5 horas e a da semana, com quando cada uma renova. O número é da conta inteira (inclui o que ela usou fora do escritório). Ele vem do medidor do escritório, quando a instalação tem um, ou da última rodada de um agente nessa conta; passe o mouse para ver de onde ele veio e de quando é.':
+    "The card for each Claude subscription account, in the top bar, shows plan usage: the 5-hour window and the weekly one, with when each one resets. The number covers the whole account (including what it used outside the office). It comes from the office meter, when the installation has one, or from an agent's last run on that account; hover over it to see where it came from and how old it is.",
   'Quem está sem rodada se junta aos colegas. É só enfeite do mapa: não gasta token e não mexe no Paperclip. As partidas e as apostas aparecem na janela "Vida social", ao lado da atividade (em tela estreita, entram na própria lista de atividade).':
     'Agents without a run join their colleagues. It\'s just decoration on the map: it uses no tokens and doesn\'t touch Paperclip. The games and bets show up in the "Social life" window, next to the activity (on a narrow screen, they go into the activity list itself).',
   'TV no lounge, com pipoca.': 'TV in the lounge, with popcorn.',
@@ -833,6 +833,14 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   'um agente': 'an agent',
   'O número é da conta inteira: inclui o que ela usou fora do escritório, como o Claude Code no computador e o claude.ai.':
     'The number covers the whole account: it includes what it used outside the office, like Claude Code on a computer and claude.ai.',
+
+  // 0.9.1: o medidor de uso (remendo de ui/usage.ts e adapter.ts) e as peças novas do editor de boneco
+  'medidor do escritório': 'the office meter',
+  'Medido {0} pelo medidor do escritório.': 'Measured {0} by the office meter.',
+  'Medido pelo medidor do escritório, às {0}.': 'Measured by the office meter at {0}.',
+  'Medido pelo medidor do escritório, em {0}.': 'Measured by the office meter on {0}.',
+  'Penteado para trás': 'Swept back',
+  'Barba grisalha': 'Greying beard',
 
   // 0.9.0: quem está no Clipville (ui.ts)
   Pessoa: 'Person',

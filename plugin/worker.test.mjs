@@ -2,8 +2,16 @@
 // O kit do Paperclip é trocado por um substituto mínimo, só para carregar o arquivo. Rodar:
 //   node --test clipville/plugin/worker.test.mjs
 import { registerHooks } from 'node:module';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+// O medidor de uso (0.9.1): por padrão, uma pasta que não existe, como numa instalação sem medidor. O teste do medidor
+// troca por uma pasta própria e devolve no fim.
+const NO_METER_DIR = join(tmpdir(), `cv-sem-medidor-${process.pid}`);
+process.env.CLIPVILLE_USAGE_DIR = NO_METER_DIR;
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -328,7 +336,8 @@ test('presença: cada pessoa vê as outras, por ordem de chegada, com a aba à v
   tc.mock.timers.enable({ apis: ['Date'], now: T0 });
   const t = await setup();
   const a = await t.act('presence', { visible: true });
-  assert.deepEqual(a, { ok: true, people: [{ userId: DONO, visible: true, since: '2026-12-07T14:00:00.000Z' }] });
+  // Sem a pasta do medidor, a lista de números vem vazia (a instalação não tem medidor).
+  assert.deepEqual(a, { ok: true, people: [{ userId: DONO, visible: true, since: '2026-12-07T14:00:00.000Z' }], usage: [] });
   tc.mock.timers.tick(5_000);
   const b = await t.act('presence', { visible: false }, t.as('user', ADMIN));
   assert.deepEqual(b.people, [
@@ -398,6 +407,96 @@ test('presença: a lista de membros é lida no máximo uma vez por minuto; quem 
   assert.deepEqual((await t.act('presence', { visible: true })).people.map((p) => p.userId), [DONO]);
   assert.equal(w.calls, 3);
   assert.deepEqual(await t.act('presence', { visible: true }, t.as('user', ADMIN)), { ok: false, code: 'forbidden' });
+});
+
+// ---------------------------------------------------------------- várias abas e o medidor de uso (0.9.1)
+
+test('presença por aba: à vista se qualquer aba estiver à vista; o aviso da aba de trás não apaga o da frente', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const t = await setup();
+  const outra = t.as('user', ADMIN);
+  await t.act('presence', { visible: true, tab: 'frente' }, outra);
+  tc.mock.timers.tick(1_000);
+  // A aba de trás avisa por último, escondida: na 0.9.0, isso deixava a outra pessoa cinza com a aba da frente aberta.
+  await t.act('presence', { visible: false, tab: 'tras' }, outra);
+  const r = await t.act('presence', { visible: true, tab: 'neo' });
+  assert.deepEqual(r.people.map((p) => [p.userId, p.visible]), [[ADMIN, true], [DONO, true]]);
+  // A da frente também escondida: nenhuma aba dela à vista.
+  await t.act('presence', { visible: false, tab: 'frente' }, outra);
+  assert.deepEqual((await t.act('presence', { visible: true, tab: 'neo' })).people.map((p) => p.visible), [false, true]);
+  // A da frente volta e depois fecha (para de avisar); a de trás continua avisando, escondida.
+  await t.act('presence', { visible: true, tab: 'frente' }, outra);
+  tc.mock.timers.tick(60_000);
+  await t.act('presence', { visible: false, tab: 'tras' }, outra);
+  assert.equal((await t.act('presence', { visible: true, tab: 'neo' })).people[0].visible, true, 'com 60 segundos a da frente ainda conta');
+  tc.mock.timers.tick(31_000);
+  const after = await t.act('presence', { visible: false, tab: 'tras' }, outra);
+  // A da frente passou de 90 segundos sem avisar e saiu; a pessoa continua, cinza, com o mesmo "desde quando".
+  assert.deepEqual(after.people.map((p) => [p.userId, p.visible, p.since]), [
+    [ADMIN, false, '2026-12-07T14:00:00.000Z'],
+    [DONO, true, '2026-12-07T14:00:01.000Z'],
+  ]);
+  assert.equal(t.state.size, 0, 'a presença por aba também não grava nada');
+});
+
+test('presença por aba: código fora do formato conta como uma aba só; com mais de 10 abas, sai a que avisou há mais tempo', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const t = await setup();
+  // Tela da 0.9.0 (sem código) e códigos inválidos caem todos na mesma aba: o último aviso, escondido, vale para ela.
+  await t.act('presence', { visible: true });
+  for (const tab of ['', 'a b', 'x'.repeat(65), 7, null, '../etc', { id: 'x' }]) await t.act('presence', { visible: false, tab });
+  assert.equal((await t.act('presence', { visible: false, tab: '-' })).people[0].visible, false, 'eram todas a mesma aba');
+  const outra = t.as('user', ADMIN);
+  const mine = (r) => r.people.find((p) => p.userId === ADMIN);
+  await t.act('presence', { visible: true, tab: 'velha' }, outra);
+  for (let i = 0; i < 9; i++) {
+    tc.mock.timers.tick(1);
+    await t.act('presence', { visible: false, tab: `aba-${i}` }, outra);
+  }
+  assert.equal(mine(await t.act('presence', { visible: false, tab: 'aba-8' }, outra)).visible, true, 'dez abas: a velha, à vista, ainda conta');
+  tc.mock.timers.tick(1);
+  assert.equal(mine(await t.act('presence', { visible: false, tab: 'aba-9' }, outra)).visible, false, 'a 11ª aba tira a que avisou há mais tempo');
+});
+
+test('medidor de uso: a resposta da presença traz só os números conferidos da empresa de quem pede, sem o código da empresa', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const dir = mkdtempSync(join(tmpdir(), 'cv-medidor-'));
+  process.env.CLIPVILLE_USAGE_DIR = dir;
+  tc.after(() => {
+    process.env.CLIPVILLE_USAGE_DIR = NO_METER_DIR;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const good = {
+    v: 1,
+    companyId: CO,
+    connectionId: 'conexao-max-0001',
+    measuredAt: T0 - 60_000,
+    fiveHour: { utilization: 25, resetsAt: T0 + 3_600_000 },
+    sevenDay: { utilization: 31, resetsAt: T0 + 86_400_000 },
+  };
+  const put = (name, v) => writeFileSync(join(dir, name), typeof v === 'string' ? v : JSON.stringify(v));
+  put('conexao-max-0001.json', { ...good, token: 'nao-pode-passar' });
+  put('outra-empresa.json', { ...good, companyId: OTHER, connectionId: 'outra-empresa' });
+  put('torto.json', '{"v":1,');
+  put('fora-da-faixa.json', { ...good, connectionId: 'fora', fiveHour: { utilization: 250 }, sevenDay: { utilization: -3 } });
+  put('grande.json', { ...good, connectionId: 'grande', lixo: 'x'.repeat(5000) });
+  put('versao-2.json', { ...good, v: 2, connectionId: 'versao-2' });
+  put('leia-me.txt', good);
+  const t = await setup();
+  const { companyId: _company, v: _version, ...expected } = good;
+  assert.deepEqual((await t.act('presence', { visible: true, tab: 'neo' })).usage, [expected]);
+  // Quem não é da empresa não recebe nada: nem a lista de pessoas, nem os números.
+  assert.deepEqual(await t.act('presence', { visible: true, companyId: OTHER }, t.as('user', DONO, OTHER)), { ok: false, code: 'forbidden' });
+  // A pasta é relida no máximo a cada 10 segundos.
+  put('conexao-max-0001.json', { ...good, measuredAt: T0 + 5_000, fiveHour: { utilization: 40 } });
+  tc.mock.timers.tick(9_999);
+  assert.equal((await t.act('presence', { visible: true, tab: 'neo' })).usage[0].fiveHour.utilization, 25);
+  tc.mock.timers.tick(1);
+  assert.deepEqual((await t.act('presence', { visible: true, tab: 'neo' })).usage, [{ ...expected, measuredAt: T0 + 5_000, fiveHour: { utilization: 40 } }]);
+  // A pasta sumiu (o medidor foi desinstalado): na releitura seguinte, a lista fica vazia.
+  rmSync(dir, { recursive: true, force: true });
+  tc.mock.timers.tick(10_000);
+  assert.deepEqual((await t.act('presence', { visible: true, tab: 'neo' })).usage, []);
 });
 
 test('código "__proto__" não troca o protótipo do mapa guardado', async () => {

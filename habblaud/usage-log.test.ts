@@ -1,7 +1,7 @@
 // Clipville: testes da leitura do uso do plano no registro da rodada (usage-log.ts). Rodam na montagem, pelo vitest do
 // Habblaud (build.sh). O formato é o do Paperclip 2026.1117.0, conferido num registro real em 07/12/2026.
 import { describe, expect, it } from 'vitest';
-import { lastUsage, usageEvent } from './usage-log';
+import { lastUsage, meterReadings, usageEvent } from './usage-log';
 
 /** O aviso de uso como o Claude Code escreve (uma linha do stream-json). */
 const event = (five: number, week: number, fiveReset = 1796599200, weekReset = 1796788800): string =>
@@ -105,5 +105,30 @@ describe('uso do plano no registro da rodada', () => {
     expect(usageEvent(JSON.stringify({ type: 'assistant', text: 'rate_limit_event' }), 1)).toBeNull();
     // Sem a hora do pedaço não há como dizer quando foi medido.
     expect(usageEvent(event(0.17, 0.02), Number.NaN)).toBeNull();
+  });
+});
+
+describe('números do medidor de uso (0.9.1), que chegam com a resposta da presença', () => {
+  it('cada leitura vira a conta "cv:<código da conexão>", com a hora da medição', () => {
+    const m = meterReadings([
+      { connectionId: 'c0ffee00-0000-4000-8000-000000000001', measuredAt: 1_000, fiveHour: { utilization: 25, resetsAt: 2_000 }, sevenDay: { utilization: 31 } },
+    ]);
+    expect(m?.get('cv:c0ffee00-0000-4000-8000-000000000001')).toEqual({ fiveHour: { utilization: 25, resetsAt: 2_000 }, sevenDay: { utilization: 31 }, fetchedAt: 1_000 });
+  });
+
+  it('sem lista: null (processo de fundo antigo); leitura fora do formato fica de fora; números presos de 0 a 100', () => {
+    expect(meterReadings(undefined)).toBeNull();
+    expect(meterReadings({ connectionId: 'x' })).toBeNull();
+    expect(meterReadings([])?.size).toBe(0);
+    const m = meterReadings([
+      { connectionId: 'a b', measuredAt: 1, fiveHour: { utilization: 1 } },
+      { connectionId: 'sem-hora', measuredAt: 0, fiveHour: { utilization: 1 } },
+      { connectionId: 'sem-janela', measuredAt: 5 },
+      null,
+      'texto',
+      { connectionId: 'fora', measuredAt: 5, fiveHour: { utilization: 140 }, sevenDay: { utilization: -2, resetsAt: 'amanhã' } },
+    ]);
+    expect([...(m?.keys() ?? [])]).toEqual(['cv:fora']);
+    expect(m?.get('cv:fora')).toEqual({ fiveHour: { utilization: 100 }, sevenDay: { utilization: 0 }, fetchedAt: 5 });
   });
 });

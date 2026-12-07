@@ -48,7 +48,7 @@ import { tr } from '../../../shared/i18n';
 import { CHAT_LIMIT, CHAT_TEXT_MAX, FILE_BYTES_MAX, FILES_MAX, fileType, taskTitle, withFileLinks, type ChatMessage, type OutgoingFile } from './chat-model';
 import { cleanConfig, cleanText, DEFAULT_CONFIG, DEFAULT_FALLBACK, LIMITS, sameName, type OfficeConfig } from './office-format.js';
 import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, readCharacters, type StoredCharacter } from './character-format.js';
-import { lastUsage, type UsageReading } from './usage-log';
+import { lastUsage, meterReadings, type UsageReading } from './usage-log';
 import { formatClock, formatDateTime } from '../ui/format';
 
 // ------------------------------------------------------------------ parâmetros
@@ -93,7 +93,7 @@ const STATS_AGAIN_MS = 30_000;
 const RUNS_MAX = 1000;
 const FEED_FIRST = 40;
 const RECENT_MAX = 30;
-const VERSION = 'Clipville 0.9.0';
+const VERSION = 'Clipville 0.9.2';
 /** Tamanho máximo de uma resposta escrita e de uma nota (o Paperclip aceita mais; aqui é contra colar algo por engano). */
 const ANSWER_MAX = 20_000;
 const NOTE_MAX = 4_000;
@@ -860,6 +860,11 @@ const USAGE_RUNS_TRIED = 3;
 type UsageFound = UsageReading & { agentId: string; runId: string };
 /** O último aviso de uso de cada conta, pelo id da conta no retrato ("cv:<conexão>"). */
 const usageByAccount = new Map<string, UsageFound>();
+/**
+ * 0.9.1: a última leitura do medidor de uso de cada conta (meter/meter.mjs), que chega junto com a presença, a cada 30
+ * segundos. No cartão vale o número mais novo, do medidor ou da rodada de um agente.
+ */
+let meterByAccount = new Map<string, UsageReading>();
 /** A rodada mais recente de cada conta que já foi lida, com o estado dela: rodada terminada não é lida de novo. */
 const usageReadKey = new Map<string, string>();
 /** O aviso de cada rodada terminada já lida (null: ela não tem), para não ler o mesmo registro duas vezes. */
@@ -877,7 +882,16 @@ function usageAccountOf(a: PcAgent): string | null {
   const link = a.runtimeConfig?.aiConnection;
   const conn = link?.connectionId ? connections.find((c) => c.id === link.connectionId) : undefined;
   if (conn) return conn.method === 'subscription' ? `cv:${conn.id}` : null;
-  return link?.method === 'subscription' ? 'cv:claude:subscription' : null;
+  if (link?.method !== 'subscription') return null;
+  // 0.9.2: o mesmo código que o selo usa quando a conexão é de outra pessoa (accountOf).
+  const linked = linkedConnectionId(a);
+  return linked ? `cv:${linked}` : 'cv:claude:subscription';
+}
+
+/** O código da conexão que o agente informa, se tiver o formato de um código (vale também para quem não vê a conexão). */
+function linkedConnectionId(a: PcAgent): string | null {
+  const id = a.runtimeConfig?.aiConnection?.connectionId;
+  return typeof id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(id) ? id : null;
 }
 
 /** Um trecho do registro, por GET. */
@@ -951,6 +965,14 @@ function usageNote(found: UsageFound | undefined, now: number): string {
   const when = sameDay(found.fetchedAt, now)
     ? tr('Medido na última rodada de {0}, às {1}.', [agent, formatClock(found.fetchedAt, false)])
     : tr('Medido na última rodada de {0}, em {1}.', [agent, formatDateTime(found.fetchedAt)]);
+  return `${when} ${tr('O número é da conta inteira: inclui o que ela usou fora do escritório, como o Claude Code no computador e o claude.ai.')}`;
+}
+
+/** 0.9.1: a nota da dica do cartão quando o número veio do medidor do escritório. */
+function meterNote(found: UsageReading, now: number): string {
+  const when = sameDay(found.fetchedAt, now)
+    ? tr('Medido pelo medidor do escritório, às {0}.', [formatClock(found.fetchedAt, false)])
+    : tr('Medido pelo medidor do escritório, em {0}.', [formatDateTime(found.fetchedAt)]);
   return `${when} ${tr('O número é da conta inteira: inclui o que ela usou fora do escritório, como o Claude Code no computador e o claude.ai.')}`;
 }
 
@@ -1211,6 +1233,15 @@ function accountOf(a: PcAgent): Omit<AccountInfo, 'sessions'> {
     // O Paperclip não disse a conexão (ou quem abriu a tela não tem permissão de ver as conexões): nome genérico.
     const method = link?.method;
     const name = method === 'subscription' ? tr('Assinatura {0}', [provider === 'codex' ? 'ChatGPT' : 'Claude']) : method === 'api_key' ? apiName(provider) : provider === 'codex' ? 'Codex' : 'Claude';
+    const linked = linkedConnectionId(a);
+    if (linked) {
+      // 0.9.2: a conta pessoal de outra pessoa não vem na lista de conexões de quem abre a tela (no Paperclip, só o dono
+      // a vê), mas o agente diz o código dela. Com o código, a conta é a mesma das outras telas: o nome da configuração e
+      // os números do medidor casam.
+      const cfg = (config.accounts ?? []).find((c) => c.match === linked);
+      const note = method === 'subscription' ? tr('assinatura') : method === 'api_key' ? tr('chave de API') : '';
+      return { ...base, id: `cv:${linked}`, short: cfg?.short ?? (provider === 'codex' ? 'X' : 'C'), name: cfg?.name ?? name, ...(note ? { email: note } : {}), color: cfg?.color ?? '#8b98b3' };
+    }
     return { ...base, id: `cv:${provider}:${method ?? 'padrao'}`, short: provider === 'codex' ? 'X' : 'C', name, color: '#8b98b3' };
   }
   const cfg = (config.accounts ?? []).find((c) => c.match === conn.id || norm(c.match) === norm(conn.name));
@@ -1611,8 +1642,11 @@ function build(now: number): Built {
     const id = usageAccountOf(a);
     const acc = id ? accounts.get(id) : undefined;
     if (!id || !acc || acc.clipville) continue;
-    const found = usageByAccount.get(id);
-    acc.clipville = { note: usageNote(found, now) };
+    // 0.9.1: vale o número mais novo, do medidor do escritório ou da rodada de um agente.
+    const fromRun = usageByAccount.get(id);
+    const fromMeter = meterByAccount.get(id);
+    const found = fromMeter && (!fromRun || fromMeter.fetchedAt >= fromRun.fetchedAt) ? fromMeter : fromRun;
+    acc.clipville = found && found === fromMeter ? { note: meterNote(found, now), meter: true } : { note: usageNote(fromRun, now) };
     if (!found) continue;
     acc.usage = {
       ...(found.fiveHour ? { fiveHour: { ...found.fiveHour } } : {}),
@@ -2379,6 +2413,17 @@ install();
 // continua durante a reprodução da linha do tempo.
 
 const PRESENCE_EVERY_MS = 30_000;
+/**
+ * 0.9.1: o código desta aba, sorteado ao abrir a página. Com ele o processo de fundo conta cada aba separada, e a pessoa
+ * aparece à vista se qualquer aba dela estiver à vista.
+ */
+const PRESENCE_TAB = (() => {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+})();
 /** Lista sem aviso que deu certo há este tempo fica velha: sobra só quem abriu a página (o mesmo prazo do processo de fundo). */
 const PRESENCE_TTL_MS = 90_000;
 
@@ -2427,7 +2472,13 @@ async function presencePing(): Promise<void> {
   }
   presenceBusy = true;
   try {
-    const r = await pluginCall<{ ok?: boolean; people?: unknown } | null>('actions', 'presence', { visible: document.visibilityState === 'visible' });
+    const r = await pluginCall<{ ok?: boolean; people?: unknown; usage?: unknown } | null>('actions', 'presence', {
+      visible: document.visibilityState === 'visible',
+      tab: PRESENCE_TAB,
+    });
+    // 0.9.1: os números do medidor de uso vêm junto; o cartão os pega no próximo retrato (de 5 em 5 segundos).
+    const meter = r?.ok ? meterReadings(r.usage) : null;
+    if (meter) meterByAccount = meter;
     const list = r?.ok ? readPresence(r.people) : null;
     if (list) {
       presence = list;

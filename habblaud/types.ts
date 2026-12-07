@@ -55,6 +55,8 @@ export interface ClipvilleAgentExtra {
 export interface ClipvilleAccountExtra {
   /** Para a dica do cartão: de que rodada e de que agente veio o número, e o aviso de que ele é da conta inteira. */
   note?: string;
+  /** 0.9.1: o número veio do medidor do escritório (meter/meter.mjs), e não da rodada de um agente. */
+  meter?: boolean;
 }
 
 /** Uma opção de uma pergunta. */

@@ -1,0 +1,48 @@
+# Clipville: o medidor de uso (meter.mjs). Mede uma vez e sai; o clipville-meter.timer chama de 5 em 5 minutos.
+# Programa sem IA: faz ao Claude Code a menor pergunta possível e grava só os números de uso da conta.
+#
+# Instalar (como root; detalhes no README.md do Clipville, "O medidor de uso"):
+#   1. um usuário só para o medidor (aqui, "medidor"), sem login, com a pasta dele em /var/lib/medidor;
+#   2. a chave da assinatura, feita com `claude setup-token` por esse usuário, em /var/lib/medidor/chave (modo 600);
+#   3. a pasta dos números, /var/lib/clipville-usage, do usuário do medidor, modo 755 (o processo de fundo do Clipville
+#      só lê);
+#   4. o programa em /usr/local/lib/clipville-meter/meter.mjs (dono root, modo 644);
+#   5. a configuração em /etc/clipville-meter.env (ver clipville-meter.env.example);
+#   6. este arquivo e o .timer em /etc/systemd/system/, e `systemctl enable --now clipville-meter.timer`.
+[Unit]
+Description=Clipville: medidor de uso da assinatura do Claude (programa sem IA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=medidor
+Group=medidor
+EnvironmentFile=/etc/clipville-meter.env
+Environment=HOME=/var/lib/medidor
+ExecStart=/usr/bin/node /usr/local/lib/clipville-meter/meter.mjs
+TimeoutStartSec=120
+UMask=0022
+
+# Travas: o medidor só escreve na pasta dos números e na pasta do próprio usuário (onde o Claude Code guarda a
+# configuração dele), não vê /home nem /root, não ganha privilégio e só usa rede comum (IPv4, IPv6 e soquete local).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/clipville-usage /var/lib/medidor
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

@@ -90,7 +90,7 @@ const TOKENS: string[] = [
   'O quadradinho colorido ao lado do nome diz de qual conta de IA o agente gasta. Passe o mouse para ver o nome da conta.',
   'No painel do agente, os tokens vêm em três períodos (hoje, 7 dias e desde o início) e três colunas: "Entrada nova" é o texto lido pela primeira vez, "Relida" é o que voltou do cache (quase sempre a maior parte, e a mais barata) e "Saída" é o que o modelo escreveu.',
   '"Pela tabela da API" é quanto as rodadas custariam sem assinatura. "Cobrado de verdade" é só o que passou por chave de API.',
-  'O cartão de cada conta de assinatura do Claude, na barra de cima, mostra o uso do plano: a janela de 5 horas e a da semana, com quando cada uma renova. O número é o que a Anthropic informou na última rodada de um agente nessa conta, e é da conta inteira (inclui o que ela usou fora do escritório). Ele muda quando um agente roda; passe o mouse para ver de qual rodada ele veio.',
+  'O cartão de cada conta de assinatura do Claude, na barra de cima, mostra o uso do plano: a janela de 5 horas e a da semana, com quando cada uma renova. O número é da conta inteira (inclui o que ela usou fora do escritório). Ele vem do medidor do escritório, quando a instalação tem um, ou da última rodada de um agente nessa conta; passe o mouse para ver de onde ele veio e de quando é.',
 ];
 
 const SOCIAL: [string, string][] = [
