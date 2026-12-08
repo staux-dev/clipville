@@ -48,7 +48,7 @@ import { tr } from '../../../shared/i18n';
 import { CHAT_LIMIT, CHAT_TEXT_MAX, FILE_BYTES_MAX, FILES_MAX, fileType, taskTitle, withFileLinks, type ChatMessage, type OutgoingFile } from './chat-model';
 import { cleanConfig, cleanText, DEFAULT_CONFIG, DEFAULT_FALLBACK, LIMITS, sameName, type OfficeConfig } from './office-format.js';
 import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, readCharacters, type StoredCharacter } from './character-format.js';
-import { lastUsage, meterReadings, type UsageReading } from './usage-log';
+import { codexReading, lastUsage, meterReadings, meterStatuses, type MeterStatus, type UsageReading } from './usage-log';
 import { formatClock, formatDateTime } from '../ui/format';
 
 // ------------------------------------------------------------------ parâmetros
@@ -93,7 +93,7 @@ const STATS_AGAIN_MS = 30_000;
 const RUNS_MAX = 1000;
 const FEED_FIRST = 40;
 const RECENT_MAX = 30;
-const VERSION = 'Clipville 0.9.2';
+const VERSION = 'Clipville 0.10.0';
 /** Tamanho máximo de uma resposta escrita e de uma nota (o Paperclip aceita mais; aqui é contra colar algo por engano). */
 const ANSWER_MAX = 20_000;
 const NOTE_MAX = 4_000;
@@ -820,6 +820,7 @@ async function refreshStats(now: number): Promise<void> {
   if (conns && Array.isArray(conns.connections)) connections = conns.connections;
   // O uso do plano depende das conexões (qual conta é de assinatura): depois delas.
   if (Array.isArray(allRuns)) await refreshUsage(allRuns);
+  await refreshCodexUsage(now);
   // Quem não tem nada na janela geral (as 80 linhas mais recentes da empresa) ganha a própria lista, para a tela
   // dizer a última coisa que ele fez em vez de repetir "sem tarefa".
   const inWindow = new Set(activity.map(agentOf).filter(Boolean));
@@ -865,6 +866,15 @@ const usageByAccount = new Map<string, UsageFound>();
  * segundos. No cartão vale o número mais novo, do medidor ou da rodada de um agente.
  */
 let meterByAccount = new Map<string, UsageReading>();
+/** 0.10.0: como está o medidor dentro da extensão de cada conta ligada, pelo código da conexão (vem com a presença). */
+let meterStatusByConn = new Map<string, MeterStatus>();
+/**
+ * 0.10.0: o uso de cada conta de assinatura do Codex que quem abre a tela pode ver, pelo id da conta no retrato, lido no
+ * leitor de uso do próprio Paperclip (ele pergunta à OpenAI sem gastar cota) com o login de quem abre, de 5 em 5 minutos.
+ */
+const codexUsage = new Map<string, UsageReading>();
+let codexUsageAt = 0;
+const CODEX_USAGE_EVERY_MS = 5 * 60_000;
 /** A rodada mais recente de cada conta que já foi lida, com o estado dela: rodada terminada não é lida de novo. */
 const usageReadKey = new Map<string, string>();
 /** O aviso de cada rodada terminada já lida (null: ela não tem), para não ler o mesmo registro duas vezes. */
@@ -886,6 +896,40 @@ function usageAccountOf(a: PcAgent): string | null {
   // 0.9.2: o mesmo código que o selo usa quando a conexão é de outra pessoa (accountOf).
   const linked = linkedConnectionId(a);
   return linked ? `cv:${linked}` : 'cv:claude:subscription';
+}
+
+/**
+ * 0.10.0: a conta de assinatura do Codex do agente, se quem abre a tela pode ver a conexão (o leitor de uso do Paperclip
+ * só responde a quem a conexão inclui), ou null.
+ */
+function codexAccountOf(a: PcAgent): string | null {
+  if (providerOf(a) !== 'codex') return null;
+  const id = a.runtimeConfig?.aiConnection?.connectionId;
+  const conn = id ? connections.find((c) => c.id === id) : undefined;
+  return conn && conn.method === 'subscription' ? `cv:${conn.id}` : null;
+}
+
+/** 0.10.0: relê o uso das contas do Codex no leitor de uso do Paperclip, no máximo de 5 em 5 minutos. */
+async function refreshCodexUsage(now: number): Promise<void> {
+  if (now - codexUsageAt < CODEX_USAGE_EVERY_MS) return;
+  const ids = new Set<string>();
+  for (const a of agents) {
+    const acc = a.status === 'terminated' ? null : codexAccountOf(a);
+    if (acc) ids.add(acc.slice(3));
+  }
+  if (!ids.size) return;
+  codexUsageAt = now;
+  await Promise.all(
+    [...ids].map(async (id) => {
+      try {
+        const reading = codexReading(await pc<unknown>(`${base()}/ai-connections/${encodeURIComponent(id)}/usage`), Date.now());
+        if (reading) codexUsage.set(`cv:${id}`, reading);
+      } catch (err) {
+        if (err instanceof LoginExpired) throw err;
+        // Sem permissão ou o Paperclip não respondeu: fica o número anterior (ou nenhum), que envelhece no cartão.
+      }
+    }),
+  );
 }
 
 /** O código da conexão que o agente informa, se tiver o formato de um código (vale também para quem não vê a conexão). */
@@ -968,12 +1012,37 @@ function usageNote(found: UsageFound | undefined, now: number): string {
   return `${when} ${tr('O número é da conta inteira: inclui o que ela usou fora do escritório, como o Claude Code no computador e o claude.ai.')}`;
 }
 
+/** 0.10.0: o motivo de o medidor não ter medido, em português (para a aba "Contas de IA" e a dica do cartão). */
+export function meterErrorText(code: string | undefined): string {
+  switch (code) {
+    case 'key_unavailable':
+      return tr('o Paperclip não entregou a chave do medidor (ela foi apagada do cofre?).');
+    case 'key_refused':
+      return tr('a Anthropic recusou a chave (venceu, foi revogada ou foi colada errada).');
+    case 'no_claude':
+      return tr('o servidor do Paperclip não tem o Claude Code (o programa "claude").');
+    case 'timeout':
+      return tr('o Claude Code demorou mais de 90 segundos para responder.');
+    default:
+      return tr('a resposta não trouxe o aviso de uso (a Anthropic pode estar fora do ar).');
+  }
+}
+
 /** 0.9.1: a nota da dica do cartão quando o número veio do medidor do escritório. */
 function meterNote(found: UsageReading, now: number): string {
   const when = sameDay(found.fetchedAt, now)
     ? tr('Medido pelo medidor do escritório, às {0}.', [formatClock(found.fetchedAt, false)])
     : tr('Medido pelo medidor do escritório, em {0}.', [formatDateTime(found.fetchedAt)]);
   return `${when} ${tr('O número é da conta inteira: inclui o que ela usou fora do escritório, como o Claude Code no computador e o claude.ai.')}`;
+}
+
+/** 0.10.0: a nota da dica do cartão de uma conta do Codex. */
+function codexNote(found: UsageReading | undefined, now: number): string {
+  if (!found) return tr('Ainda sem número: o leitor de uso do Paperclip ainda não respondeu para esta conta.');
+  const when = sameDay(found.fetchedAt, now)
+    ? tr('Lido no leitor de uso do Paperclip, às {0}.', [formatClock(found.fetchedAt, false)])
+    : tr('Lido no leitor de uso do Paperclip, em {0}.', [formatDateTime(found.fetchedAt)]);
+  return `${when} ${tr('O número é da conta inteira: inclui o que ela usou fora do escritório.')}`;
 }
 
 // ------------------------------------------------------------------ tradução para o Habblaud
@@ -1639,6 +1708,23 @@ function build(now: number): Built {
   // ainda) e, com um aviso de uso lido, as duas janelas. Medido há até 30 minutos, o cartão fica normal; depois,
   // acinzentado. As outras contas continuam "disabled" e sem cartão (o remendo de ui/usage.ts as deixa de fora).
   for (const a of list) {
+    // 0.10.0: a conta do Codex, com o número do leitor de uso do Paperclip.
+    const codexId = codexAccountOf(a);
+    const codexAcc = codexId ? accounts.get(codexId) : undefined;
+    if (codexId && codexAcc && !codexAcc.clipville) {
+      const found = codexUsage.get(codexId);
+      codexAcc.clipville = { note: codexNote(found, now), meter: true, ageText: 'Lido {0} no leitor de uso do Paperclip.', origin: 'leitor de uso do Paperclip' };
+      if (found) {
+        codexAcc.usage = {
+          ...(found.fiveHour ? { fiveHour: { ...found.fiveHour } } : {}),
+          ...(found.sevenDay ? { sevenDay: { ...found.sevenDay } } : {}),
+          source: 'clipville',
+          fetchedAt: found.fetchedAt,
+        };
+        codexAcc.usageStatus = now - found.fetchedAt <= USAGE_FRESH_MS ? 'ok' : 'stale';
+      }
+      continue;
+    }
     const id = usageAccountOf(a);
     const acc = id ? accounts.get(id) : undefined;
     if (!id || !acc || acc.clipville) continue;
@@ -1647,6 +1733,11 @@ function build(now: number): Built {
     const fromMeter = meterByAccount.get(id);
     const found = fromMeter && (!fromRun || fromMeter.fetchedAt >= fromRun.fetchedAt) ? fromMeter : fromRun;
     acc.clipville = found && found === fromMeter ? { note: meterNote(found, now), meter: true } : { note: usageNote(fromRun, now) };
+    // 0.10.0: o medidor da extensão tentou e falhou depois do número mostrado: a dica diz por quê.
+    const st = meterStatusByConn.get(id.slice(3));
+    if (st?.state === 'error' && (!found || (st.at ?? 0) > found.fetchedAt)) {
+      acc.clipville.note = `${acc.clipville.note} ${tr('O medidor não conseguiu medir agora: {0}', [meterErrorText(st.code)])}`;
+    }
     if (!found) continue;
     acc.usage = {
       ...(found.fiveHour ? { fiveHour: { ...found.fiveHour } } : {}),
@@ -2472,13 +2563,19 @@ async function presencePing(): Promise<void> {
   }
   presenceBusy = true;
   try {
-    const r = await pluginCall<{ ok?: boolean; people?: unknown; usage?: unknown } | null>('actions', 'presence', {
+    const r = await pluginCall<{ ok?: boolean; people?: unknown; usage?: unknown; meters?: unknown } | null>('actions', 'presence', {
       visible: document.visibilityState === 'visible',
       tab: PRESENCE_TAB,
     });
     // 0.9.1: os números do medidor de uso vêm junto; o cartão os pega no próximo retrato (de 5 em 5 segundos).
     const meter = r?.ok ? meterReadings(r.usage) : null;
     if (meter) meterByAccount = meter;
+    // 0.10.0: o estado do medidor de cada conta ligada (a aba "Contas de IA" mostra).
+    const status = r?.ok ? meterStatuses(r.meters) : null;
+    if (status && JSON.stringify([...status]) !== JSON.stringify([...meterStatusByConn])) {
+      meterStatusByConn = status;
+      window.dispatchEvent(new Event('clipville:meters'));
+    }
     const list = r?.ok ? readPresence(r.people) : null;
     if (list) {
       presence = list;
@@ -2720,6 +2817,122 @@ export function clipvilleOffice(): OfficeView {
       })
       .sort((x, y) => Number(y.me) - Number(x.me) || x.name.localeCompare(y.name, 'pt-BR')),
   };
+}
+
+// ------------------------------------------------------------------ o medidor de uso dentro da extensão (0.10.0)
+// Ligar, trocar a chave e desligar gravam na hora, direto no Paperclip e com o login de quem clica (não esperam o
+// "Salvar" da janela). A chave vai do campo da tela para o cofre do Paperclip (POST /api/companies/<empresa>/secrets),
+// criptografada lá, e a tela não a guarda nem a mostra de novo; a configuração da extensão
+// (POST /api/plugins/<id>/config) passa a apontar para o segredo, e o Paperclip liga o segredo à extensão. O Paperclip só
+// aceita mudar a configuração de uma extensão de quem administra a instalação.
+
+export type MeterResult = { ok: true } | { ok: false; text: string };
+
+/** O estado do medidor de uma conta (null: a conta não está ligada ao medidor, ou o processo de fundo ainda não disse). */
+export function clipvilleMeterStatus(connectionId: string): MeterStatus | null {
+  return meterStatusByConn.get(connectionId) ?? null;
+}
+
+let adminCheck: Promise<boolean> | null = null;
+/** Quem abriu a tela administra a instalação do Paperclip (só essa pessoa liga o medidor)? Lido uma vez por página. */
+export function clipvilleIsInstanceAdmin(): Promise<boolean> {
+  adminCheck ??= pc<{ isInstanceAdmin?: unknown }>('/api/cli-auth/me')
+    .then((r) => r?.isInstanceAdmin === true)
+    .catch(() => {
+      adminCheck = null;
+      return false;
+    });
+  return adminCheck;
+}
+
+interface MeterEntry {
+  connectionId: string;
+  token: { type: 'secret_ref'; secretId: string; version?: number | 'latest' };
+}
+
+/** A configuração da extensão desta empresa, como o Paperclip guarda (vazia se ainda não há). */
+async function pluginConfig(): Promise<Record<string, unknown>> {
+  const r = await pc<{ configJson?: unknown } | null>(`/api/plugins/${encodeURIComponent(PLUGIN_ID)}/config?companyId=${encodeURIComponent(companyId)}`);
+  const c = r?.configJson;
+  return c && typeof c === 'object' && !Array.isArray(c) ? { ...(c as Record<string, unknown>) } : {};
+}
+
+const metersOf = (c: Record<string, unknown>): MeterEntry[] => (Array.isArray(c.usageMeters) ? (c.usageMeters as MeterEntry[]).filter((m) => m && typeof m === 'object') : []);
+
+async function savePluginConfig(c: Record<string, unknown>): Promise<void> {
+  await pcPost(`/api/plugins/${encodeURIComponent(PLUGIN_ID)}/config`, { companyId, configJson: c });
+}
+
+/** Apaga um segredo que o medidor deixou de usar; se não der, fica no cofre sem uso (nada quebra). */
+async function dropSecret(secretId: string | undefined): Promise<void> {
+  if (!secretId || !/^[0-9a-f-]{36}$/i.test(secretId)) return;
+  try {
+    await pcWrite('DELETE', `/api/secrets/${encodeURIComponent(secretId)}`);
+  } catch {
+    // sem permissão ou já apagado
+  }
+}
+
+function meterWriteText(err: unknown): string {
+  if (err instanceof LoginExpired) return tr('Seu login venceu. Recarregue a página para entrar de novo.');
+  if (err instanceof WriteError && err.status === 403) return tr('O Paperclip recusou: só quem administra a instalação do Paperclip liga, troca ou desliga o medidor.');
+  return tr('Não consegui falar com o Paperclip. Nada mudou no medidor; tente de novo.');
+}
+
+/**
+ * Liga o medidor numa conta, ou troca a chave dela: guarda a chave no cofre como um segredo novo, aponta a configuração
+ * para ele e, só depois de a configuração passar, apaga o segredo de antes. Se a configuração não passar, o segredo novo
+ * é apagado e nada muda.
+ */
+export async function clipvilleMeterOn(connectionId: string, accountName: string, token: string): Promise<MeterResult> {
+  const value = token.trim();
+  if (!PLUGIN_ID || !companyId) return { ok: false, text: tr('Não consegui falar com o Paperclip. Nada mudou no medidor; tente de novo.') };
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(connectionId)) return { ok: false, text: tr('Esta conta não tem um código que o medidor aceite.') };
+  if (value.length < 20 || value.length > 4096 || /\s/.test(value)) return { ok: false, text: tr('Isso não parece uma chave do "claude setup-token": ela é uma linha só, sem espaços, e começa com "sk-ant-".') };
+  let created = '';
+  try {
+    const cur = await pluginConfig();
+    const before = metersOf(cur).find((m) => m.connectionId === connectionId);
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const secret = await (
+      await pcPost(`${base()}/secrets`, {
+        name: `Clipville: medidor de uso de ${cleanText(accountName).slice(0, 60) || connectionId} (${stamp})`,
+        value,
+        description: tr('Chave da assinatura (claude setup-token) que o Clipville usa para medir o uso do plano. Apagar desliga o medidor desta conta.'),
+      })
+    ).json() as { id?: unknown };
+    created = typeof secret?.id === 'string' ? secret.id : '';
+    if (!created) return { ok: false, text: tr('O Paperclip não devolveu o segredo criado. Nada mudou no medidor; tente de novo.') };
+    const next = metersOf(cur).filter((m) => m.connectionId !== connectionId);
+    next.push({ connectionId, token: { type: 'secret_ref', secretId: created } });
+    await savePluginConfig({ ...cur, usageMeters: next });
+    created = '';
+    await dropSecret(before?.token?.secretId);
+    void presencePing();
+    return { ok: true };
+  } catch (err) {
+    await dropSecret(created);
+    return { ok: false, text: meterWriteText(err) };
+  }
+}
+
+/** Desliga o medidor de uma conta: tira a conta da configuração e apaga o segredo dela do cofre. */
+export async function clipvilleMeterOff(connectionId: string): Promise<MeterResult> {
+  if (!PLUGIN_ID || !companyId) return { ok: false, text: tr('Não consegui falar com o Paperclip. Nada mudou no medidor; tente de novo.') };
+  try {
+    const cur = await pluginConfig();
+    const before = metersOf(cur).find((m) => m.connectionId === connectionId);
+    if (before) {
+      await savePluginConfig({ ...cur, usageMeters: metersOf(cur).filter((m) => m.connectionId !== connectionId) });
+      await dropSecret(before.token?.secretId);
+    }
+    meterStatusByConn.delete(connectionId);
+    window.dispatchEvent(new Event('clipville:meters'));
+    void presencePing();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, text: meterWriteText(err) };
+  }
 }
 
 /** A frase de um resultado que não deu certo (já traduzida). */

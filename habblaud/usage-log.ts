@@ -138,6 +138,72 @@ export function meterReadings(v: unknown): Map<string, UsageReading> | null {
   return out;
 }
 
+/** 0.10.0: como está o medidor dentro da extensão para uma conta, como o processo de fundo manda junto com a presença. */
+export interface MeterStatus {
+  /** "waiting": ligado, sem medição ainda; "ok": a última medição deu certo; "error": a última tentativa falhou. */
+  state: 'waiting' | 'ok' | 'error';
+  /** Por que falhou: key_unavailable, key_refused, no_claude, timeout ou no_reading. */
+  code?: string;
+  /** Quando falhou (epoch ms). */
+  at?: number;
+  /** A última medição que deu certo (epoch ms). */
+  measuredAt?: number;
+}
+
+const METER_STATES = new Set(['waiting', 'ok', 'error']);
+const METER_CODES = new Set(['key_unavailable', 'key_refused', 'no_claude', 'timeout', 'no_reading']);
+const okTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+/**
+ * Clipville 0.10.0: o estado do medidor de cada conta ligada, pelo código da conexão, ou null se a resposta não o
+ * trouxer (processo de fundo de antes da 0.10.0). Conferido de novo aqui, porque vem de fora da tela.
+ */
+export function meterStatuses(v: unknown): Map<string, MeterStatus> | null {
+  if (!Array.isArray(v)) return null;
+  const out = new Map<string, MeterStatus>();
+  for (const raw of v.slice(0, 20)) {
+    const m = (raw ?? {}) as { connectionId?: unknown; state?: unknown; code?: unknown; at?: unknown; measuredAt?: unknown };
+    if (typeof m.connectionId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(m.connectionId)) continue;
+    if (typeof m.state !== 'string' || !METER_STATES.has(m.state)) continue;
+    const s: MeterStatus = { state: m.state as MeterStatus['state'] };
+    if (s.state === 'error') s.code = typeof m.code === 'string' && METER_CODES.has(m.code) ? m.code : 'no_reading';
+    if (okTime(m.at)) s.at = m.at;
+    if (okTime(m.measuredAt)) s.measuredAt = m.measuredAt;
+    out.set(m.connectionId, s);
+  }
+  return out;
+}
+
+/**
+ * Clipville 0.10.0: o uso de uma conta do Codex tirado da resposta do leitor de uso do Paperclip
+ * (GET /api/companies/<empresa>/ai-connections/<conexão>/usage), ou null se ela não trouxer as janelas. O Paperclip
+ * pergunta à OpenAI sem gastar cota e devolve `limits`; a janela principal do Codex é a de 5 horas e a secundária, a da
+ * semana (pela duração, quando ela vem). `usedPercent` já vem de 0 a 100, e as horas em texto ISO.
+ */
+export function codexReading(v: unknown, now: number): UsageReading | null {
+  if (!v || typeof v !== 'object') return null;
+  const body = v as { status?: unknown; checkedAt?: unknown; limits?: unknown };
+  if (body.status !== 'ok' || !Array.isArray(body.limits)) return null;
+  let fiveHour: UsageReadingWindow | undefined;
+  let sevenDay: UsageReadingWindow | undefined;
+  for (const raw of body.limits.slice(0, 40)) {
+    const l = (raw ?? {}) as { id?: unknown; scope?: unknown; windowDurationSeconds?: unknown; usedPercent?: unknown; resetsAt?: unknown };
+    if (typeof l.id !== 'string' || !l.id.startsWith('codex.') || (l.scope !== null && l.scope !== undefined)) continue;
+    if (typeof l.usedPercent !== 'number' || !Number.isFinite(l.usedPercent)) continue;
+    const secs = typeof l.windowDurationSeconds === 'number' && Number.isFinite(l.windowDurationSeconds) ? l.windowDurationSeconds : null;
+    const kind = secs !== null ? (secs <= 6 * 3600 ? 'five' : secs >= 6 * 86_400 ? 'week' : null) : l.id.endsWith('.primary_window') ? 'five' : l.id.endsWith('.secondary_window') ? 'week' : null;
+    if (!kind) continue;
+    const w: UsageReadingWindow = { utilization: Math.min(100, Math.max(0, l.usedPercent)) };
+    const reset = typeof l.resetsAt === 'string' ? Date.parse(l.resetsAt) : Number.NaN;
+    if (Number.isFinite(reset) && reset > 0) w.resetsAt = reset;
+    if (kind === 'five' && !fiveHour) fiveHour = w;
+    if (kind === 'week' && !sevenDay) sevenDay = w;
+  }
+  if (!fiveHour && !sevenDay) return null;
+  const checked = typeof body.checkedAt === 'string' ? Date.parse(body.checkedAt) : Number.NaN;
+  return { ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}), fetchedAt: Number.isFinite(checked) && checked > 0 ? checked : now };
+}
+
 function meterWindow(v: unknown): UsageReadingWindow | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const { utilization, resetsAt } = v as { utilization?: unknown; resetsAt?: unknown };

@@ -19,13 +19,18 @@ import { createAccountChip } from '../ui/widgets';
 import { intlLocale, tr } from '../../../shared/i18n';
 import {
   clipvilleCharactersReplace,
+  clipvilleIsInstanceAdmin,
   clipvilleMatchesAgent,
+  clipvilleMeterOff,
+  clipvilleMeterOn,
+  clipvilleMeterStatus,
   clipvilleNotify,
   clipvilleOffice,
   clipvilleOfficeReload,
   clipvilleOfficeReset,
   clipvilleOfficeRestore,
   clipvilleOfficeSave,
+  meterErrorText,
   officeErrorText,
   type OfficeAgent,
   type OfficeConnection,
@@ -161,6 +166,12 @@ export class OfficeConfigWindow {
   private discardBtn = h('button', { class: 'ui-btn', type: 'button', text: tr('Descartar') });
   private saveBtn = h('button', { class: 'ui-btn cv-office__save', type: 'button', text: tr('Salvar') });
   private fileInput = h('input', { type: 'file', hidden: true, attrs: { accept: '.json,application/json', tabindex: -1, 'aria-hidden': 'true' } });
+  /** 0.10.0: quem abriu a janela administra a instalação do Paperclip (null: ainda conferindo). Só essa pessoa liga o medidor. */
+  private admin: boolean | null = null;
+  /** 0.10.0: o estado de cada bloco "Medidor de uso" (aberto para colar a chave, gravando, a última mensagem). */
+  private meterUi = new Map<string, { open: boolean; busy: boolean; msg: string; kind: '' | 'ok' | 'error' }>();
+  /** 0.10.0: quem redesenha a linha de estado de cada medidor quando o processo de fundo manda um estado novo. */
+  private meterPainters = new Map<string, () => void>();
 
   constructor(private ctx: UiContext) {
     const close = iconButton(ICONS.close, tr('Fechar (Esc)'), () => this.requestClose(), 'ui-icon-btn--sm');
@@ -224,6 +235,10 @@ export class OfficeConfigWindow {
     this.el.addEventListener('keydown', (e) => e.stopPropagation());
     this.el.addEventListener('keyup', (e) => e.stopPropagation());
     addEventListener('clipville:config', () => this.onConfig());
+    // 0.10.0: só a linha de estado muda (redesenhar a aba apagaria a chave que a pessoa está colando).
+    addEventListener('clipville:meters', () => {
+      for (const paint of this.meterPainters.values()) paint();
+    });
   }
 
   get isOpen(): boolean {
@@ -263,8 +278,15 @@ export class OfficeConfigWindow {
     this.imported = null;
     this.draft = null;
     this.say('');
+    this.meterUi.clear();
     this.loading = true;
     this.el.showModal();
+    if (this.admin === null) {
+      void clipvilleIsInstanceAdmin().then((v) => {
+        this.admin = v;
+        if (this.el.open && this.tab === 'accounts' && !this.meterTyping()) this.renderBody();
+      });
+    }
     this.render();
     this.tabs.get(this.tab)?.focus();
     // Lê a configuração e a permissão de novo agora: a janela começa da versão guardada mais recente.
@@ -720,6 +742,7 @@ export class OfficeConfigWindow {
 
   private renderAccounts(ro: boolean): void {
     const conns = this.view?.connections ?? [];
+    this.meterPainters.clear();
     this.body.append(
       h('p', { class: 'cv-office__lead', text: tr('O quadradinho colorido ao lado do nome de cada agente diz em qual conta de IA ele roda. Aqui você escolhe o nome, a letra e a cor de cada conta. Em branco, a tela monta o nome sozinha com o que o Paperclip informa.') }),
       conns.length
@@ -808,7 +831,166 @@ export class OfficeConfigWindow {
         h('label', { class: 'cv-office__field' }, h('span', { class: 'cv-office__field-label', text: tr('Cor') }), color),
         auto,
       ),
+      this.meterBlock(c),
     );
+  }
+
+  // ---------------------------------------------------------------- o medidor de uso (0.10.0)
+
+  /** Há uma chave sendo colada num bloco aberto (redesenhar a aba a apagaria). */
+  private meterTyping(): boolean {
+    return [...this.body.querySelectorAll<HTMLInputElement>('.cv-office__meter-key')].some((i) => i.value.length > 0);
+  }
+
+  /** A frase do estado do medidor de uma conta. */
+  private meterStatusText(connectionId: string): { text: string; on: boolean; error: boolean } {
+    const st = clipvilleMeterStatus(connectionId);
+    const when = (t: number): string => {
+      const d = new Date(t);
+      const today = d.toDateString() === new Date().toDateString();
+      return today ? d.toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString(intlLocale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    };
+    if (!st) return { text: tr('Desligado.'), on: false, error: false };
+    if (st.state === 'waiting') return { text: tr('Ligado. A primeira medição chega em até 1 minuto, enquanto alguém está com o Clipville à vista.'), on: true, error: false };
+    if (st.state === 'error') {
+      return { text: tr('Ligado, mas a última tentativa falhou ({0}): {1}', [st.at ? when(st.at) : '?', meterErrorText(st.code)]), on: true, error: true };
+    }
+    return { text: tr('Ligado. Última medição: {0}.', [st.measuredAt ? when(st.measuredAt) : '?']), on: true, error: false };
+  }
+
+  /**
+   * O bloco "Medidor de uso" de uma conta de assinatura do Claude: o estado para todo mundo e, para quem administra a
+   * instalação, ligar (colar a chave), trocar a chave e desligar. Estes botões gravam na hora, sem o "Salvar".
+   */
+  private meterBlock(c: OfficeConnection): HTMLElement | null {
+    if (!c.subscription || c.provider === 'codex') return null;
+    const ui = this.meterUi.get(c.id) ?? { open: false, busy: false, msg: '', kind: '' as const };
+    this.meterUi.set(c.id, ui);
+    const status = h('p', { class: 'cv-office__meter-status', attrs: { 'aria-live': 'polite' } });
+    const msg = h('p', { class: `cv-office__msg${ui.kind ? ` is-${ui.kind}` : ''}`, role: 'status', text: ui.msg });
+    setHidden(msg, !ui.msg);
+    const actions = h('div', { class: 'cv-office__meter-actions' });
+    const paint = (): void => {
+      const s = this.meterStatusText(c.id);
+      setText(status, s.text);
+      status.classList.toggle('is-error', s.error);
+      if (!ui.open) this.meterButtons(c, actions, s.on);
+    };
+    this.meterPainters.set(c.id, paint);
+    const head = h('div', { class: 'cv-office__meter-head' }, h('strong', { text: tr('Medidor de uso') }), status);
+    const box = h('div', { class: 'cv-office__meter' }, head);
+    if (this.admin === null) box.append(h('p', { class: 'cv-office__hint', text: tr('Conferindo se você pode ligar o medidor…') }));
+    else if (!this.admin) box.append(h('p', { class: 'cv-office__hint', text: tr('Só quem administra a instalação do Paperclip liga, troca ou desliga o medidor.') }));
+    else if (ui.open) box.append(this.meterForm(c, ui));
+    else box.append(actions);
+    box.append(msg);
+    paint();
+    return box;
+  }
+
+  /** Os botões do bloco fechado: "Ligar o medidor…" (desligado) ou "Trocar a chave…" e "Desligar" (ligado). */
+  private meterButtons(c: OfficeConnection, actions: HTMLElement, on: boolean): void {
+    if (!this.admin) return;
+    const ui = this.meterUi.get(c.id)!;
+    const open = (): void => {
+      ui.open = true;
+      ui.msg = '';
+      this.renderBody();
+      this.body.querySelector<HTMLInputElement>(`[data-focus="meter-key:${CSS.escape(c.id)}"]`)?.focus();
+    };
+    const btn = (text: string, click: () => void, focus: string, danger = false): HTMLButtonElement => {
+      const b = h('button', { class: `ui-btn ui-btn--sm${danger ? ' ui-btn--danger' : ''}`, type: 'button', text, attrs: { 'data-focus': `${focus}:${c.id}` } });
+      b.disabled = ui.busy || this.busy;
+      b.addEventListener('click', click);
+      return b;
+    };
+    actions.replaceChildren(
+      ...(on
+        ? [
+            btn(tr('Trocar a chave…'), open, 'meter-change'),
+            btn(
+              tr('Desligar'),
+              () =>
+                this.ask({
+                  text: tr('Desligar o medidor da conta {0}? A chave sai do cofre do Paperclip, e o cartão de uso desta conta volta a mudar só quando um agente roda.', [this.shownName(c)]),
+                  ok: tr('Desligar o medidor'),
+                  cancel: tr('Manter ligado'),
+                  danger: true,
+                  run: () => void this.meterRun(c, () => clipvilleMeterOff(c.id), tr('Medidor desligado. A chave saiu do cofre do Paperclip.')),
+                }),
+              'meter-off',
+              true,
+            ),
+          ]
+        : [btn(tr('Ligar o medidor…'), open, 'meter-on')]),
+    );
+  }
+
+  /** O nome da conta como a tela mostra: o desta janela, se houver, ou o que a tela monta sozinha. */
+  private shownName(c: OfficeConnection): string {
+    return cleanText(this.accountOf(c)?.name ?? '') || c.auto.name;
+  }
+
+  /** O formulário de colar a chave, com o passo a passo. */
+  private meterForm(c: OfficeConnection, ui: { open: boolean; busy: boolean }): HTMLElement {
+    const key = h('input', {
+      class: 'cv-office__input cv-office__meter-key',
+      type: 'password',
+      attrs: { autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-oat01-…', 'aria-label': tr('Chave do claude setup-token para a conta {0}', [c.name]), 'data-focus': `meter-key:${c.id}` },
+    });
+    const save = h('button', { class: 'ui-btn ui-btn--sm', type: 'button', text: tr('Guardar e ligar') });
+    const cancel = h('button', { class: 'ui-btn ui-btn--sm', type: 'button', text: tr('Cancelar') });
+    for (const el of [key, save, cancel]) el.disabled = ui.busy;
+    save.addEventListener('click', () => {
+      const value = key.value;
+      key.value = '';
+      void this.meterRun(c, () => clipvilleMeterOn(c.id, c.name, value), tr('Medidor ligado. A chave ficou no cofre do Paperclip; a primeira medição chega em até 1 minuto.'));
+    });
+    key.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') save.click();
+    });
+    cancel.addEventListener('click', () => {
+      ui.open = false;
+      key.value = '';
+      this.renderBody();
+    });
+    const steps = h(
+      'ol',
+      { class: 'cv-office__meter-steps' },
+      h('li', {}, h('span', { text: tr('No seu computador, abra o terminal e rode ') }), h('code', { text: 'claude setup-token' }), h('span', { text: '.' })),
+      h('li', { text: tr('Entre com a conta desta assinatura ({0}) e copie a chave que aparece no fim: uma linha só, que começa com "sk-ant-".', [this.shownName(c)]) }),
+      h('li', { text: tr('Cole a chave aqui e clique em "Guardar e ligar".') }),
+    );
+    return h(
+      'div',
+      { class: 'cv-office__meter-form' },
+      steps,
+      h('div', { class: 'cv-office__meter-row' }, key, save, cancel),
+      h('p', {
+        class: 'cv-office__hint',
+        text: tr('A chave fica no cofre do Paperclip, criptografada, e o Clipville não a mostra de novo. De 5 em 5 minutos, e só enquanto alguém está com o Clipville à vista, o Clipville faz ao Claude a menor pergunta possível com ela (gasta um pouquinho da janela de 5 horas) e mostra no cartão o uso de agora. Este botão grava na hora, sem o "Salvar".'),
+      }),
+    );
+  }
+
+  /** Roda ligar ou desligar, com o bloco travado enquanto grava, e mostra o resultado no próprio bloco. */
+  private async meterRun(c: OfficeConnection, work: () => Promise<{ ok: true } | { ok: false; text: string }>, done: string): Promise<void> {
+    const ui = this.meterUi.get(c.id);
+    if (!ui || ui.busy) return;
+    ui.busy = true;
+    ui.msg = '';
+    this.renderBody();
+    const r = await work();
+    ui.busy = false;
+    if (r.ok) {
+      ui.open = false;
+      ui.msg = done;
+      ui.kind = 'ok';
+    } else {
+      ui.msg = r.text;
+      ui.kind = 'error';
+    }
+    if (this.el.open) this.renderBody();
   }
 
   // ---------------------------------------------------------------- aba Pessoas (0.9.0)

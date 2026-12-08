@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CLAUDE_ARGS, meterConfig, meterFile, readingFromStream } from './meter.mjs';
-import { METER_LIMITS, cleanMeterReading } from '../habblaud/meter-format.js';
+import { METER_CLAUDE_ARGS, METER_LIMITS, cleanMeterConfig, cleanMeterReading, meterFailure, readingFromStream as readingInExtension } from '../habblaud/meter-format.js';
 
 const COMPANY = 'cccccccc-0000-4000-8000-000000000001';
 const CONN = 'c0ffee00-0000-4000-8000-000000000001';
@@ -80,4 +80,45 @@ test('a configuração exige a chave, a empresa e a conexão, e a chave nunca va
   assert.ok(!CLAUDE_ARGS.some((a) => /sk-ant|token/i.test(a)));
   assert.equal(CLAUDE_ARGS[CLAUDE_ARGS.indexOf('--model') + 1], 'haiku');
   assert.equal(CLAUDE_ARGS[CLAUDE_ARGS.indexOf('--tools') + 1], '');
+});
+
+// ------------------------------------------------------------------ 0.10.0: as regras do medidor dentro da extensão
+
+test('dentro da extensão, a pergunta e a leitura do aviso são as mesmas do medidor de fora', () => {
+  assert.deepEqual([...METER_CLAUDE_ARGS], [...CLAUDE_ARGS]);
+  assert.deepEqual(readingInExtension(STREAM), readingFromStream(STREAM));
+  assert.equal(readingInExtension('nada aqui'), null);
+});
+
+test('motivo da falha: programa ausente, tempo esgotado, chave recusada (401 da Anthropic) e o resto', () => {
+  assert.equal(meterFailure({ code: 'ENOENT' }, ''), 'no_claude');
+  assert.equal(meterFailure({ killed: true }, ''), 'timeout');
+  const refused = JSON.stringify({ type: 'system', subtype: 'api_retry', attempt: 1, error_status: 401, error: 'authentication_failed' });
+  assert.equal(meterFailure(null, refused), 'key_refused');
+  assert.equal(meterFailure({ code: 1 }, '{"type":"result"}'), 'no_reading');
+});
+
+test('configuração do medidor: só entra o que está no formato; conta repetida vale a primeira; caminho do segredo pela posição', () => {
+  const S1 = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const S2 = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const c = cleanMeterConfig({
+    claudeCommand: '/usr/bin/claude',
+    usageMeters: [
+      { connectionId: 'x y', token: { type: 'secret_ref', secretId: S1 } },
+      { connectionId: CONN, token: { type: 'secret_ref', secretId: S1, version: 3 } },
+      { connectionId: CONN, token: { type: 'secret_ref', secretId: S2 } },
+      { connectionId: 'outra', token: { type: 'secret_ref', secretId: S2, version: 'latest' } },
+      { connectionId: 'texto', token: S1 },
+      { connectionId: 'versao', token: { type: 'secret_ref', secretId: S1, version: -1 } },
+    ],
+  });
+  assert.equal(c.claude, '/usr/bin/claude');
+  assert.deepEqual(c.meters, [
+    { connectionId: CONN, token: { type: 'secret_ref', secretId: S1, version: 3 }, configPath: 'usageMeters.1.token' },
+    { connectionId: 'outra', token: { type: 'secret_ref', secretId: S2, version: 'latest' }, configPath: 'usageMeters.3.token' },
+  ]);
+  for (const bad of ['sh', '/usr/../bin/sh', 'claude; rm -rf /', '', 42]) assert.equal(cleanMeterConfig({ claudeCommand: bad }).claude, 'claude');
+  assert.deepEqual(cleanMeterConfig(null), { meters: [], claude: 'claude' });
+  const many = Array.from({ length: 15 }, (_, i) => ({ connectionId: `conta-${i}`, token: { type: 'secret_ref', secretId: S1 } }));
+  assert.equal(cleanMeterConfig({ usageMeters: many }).meters.length, 10);
 });

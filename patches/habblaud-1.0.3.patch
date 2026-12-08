@@ -1306,20 +1306,20 @@ index 35f34d0..a62b6ab 100644
      updateAccountChip(r.chip, a);
      setStyleVar(card, '--acc', a.color);
      setText(r.name, a.name);
-@@ -371,7 +384,11 @@ export class UsageCards {
+@@ -371,7 +384,9 @@ export class UsageCards {
          r.state,
-         codex
-           ? tr('Atualizado {0}: o Codex só grava o uso enquanto alguma sessão roda.', [age])
+-        codex
+-          ? tr('Atualizado {0}: o Codex só grava o uso enquanto alguma sessão roda.', [age])
 -          : tr('Números de {0}: podem não refletir o uso atual.', [age]),
-+          : clip
-+            ? a.clipville?.meter
-+              ? tr('Medido {0} pelo medidor do escritório.', [age])
-+              : tr('Medido {0}: o número muda quando um agente roda.', [age])
++        clip
++          ? tr(a.clipville?.ageText ?? (a.clipville?.meter ? 'Medido {0} pelo medidor do escritório.' : 'Medido {0}: o número muda quando um agente roda.'), [age])
++          : codex
++            ? tr('Atualizado {0}: o Codex só grava o uso enquanto alguma sessão roda.', [age])
 +            : tr('Números de {0}: podem não refletir o uso atual.', [age]),
        );
      }
- 
-@@ -381,7 +398,7 @@ export class UsageCards {
+
+@@ -381,7 +396,7 @@ export class UsageCards {
      setText(r.msgLong, msgLong);
      setText(r.msgShort, msgShort);
      setHidden(r.msg, state !== 'empty' && state !== 'noquota');
@@ -1328,7 +1328,7 @@ index 35f34d0..a62b6ab 100644
      r.msg.classList.toggle('is-noquota', state === 'noquota');
      setTitle(r.msg, state === 'noquota' ? codexUsageNote(a, now) : '');
      setText(r.howLong, codex ? tr('Como funciona') : tr('Como ativar'));
-@@ -396,11 +413,15 @@ export class UsageCards {
+@@ -396,11 +411,15 @@ export class UsageCards {
      setText(r.tipTitle, `${a.name}${codex && !/codex/i.test(a.name) ? ' · Codex' : ''}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`);
      const rows: [string, string][] = [];
      if (codex) rows.push([tr('Ferramenta'), 'Codex']);
@@ -1347,17 +1347,25 @@ index 35f34d0..a62b6ab 100644
      const u = a.usage;
      if (u && (u.fiveHour || u.sevenDay)) {
        rows.push([tr('Sessão de 5 h'), five?.summary ?? '—']);
-@@ -413,7 +434,8 @@ export class UsageCards {
+@@ -413,13 +432,15 @@ export class UsageCards {
      }
      if (u && state === 'noquota') rows.push([tr('Cota'), tr('sem cota nem créditos agora')]);
      if (u && (state !== 'empty' || codex)) {
 -      rows.push([tr('Origem'), sourceLabel(u)]);
-+      // Clipville 0.9.1: o número pode vir do medidor do escritório, e não da rodada de um agente.
-+      rows.push([tr('Origem'), a.clipville?.meter ? tr('medidor do escritório') : sourceLabel(u)]);
++      // Clipville: o número pode vir do medidor do escritório (0.9.1) ou do leitor de uso do Paperclip (Codex, 0.10.0).
++      rows.push([tr('Origem'), a.clipville?.origin ? tr(a.clipville.origin) : a.clipville?.meter ? tr('medidor do escritório') : sourceLabel(u)]);
        rows.push([tr('Atualizado'), relativeTime(u.fetchedAt, now)]);
      }
      syncRows(r.tipRows, rows);
-@@ -427,6 +449,18 @@ export class UsageCards {
+ 
+     // Codex: a explicação dele, sem o passo a passo do Claude Code (não há o que instalar para o uso).
+-    if (codex) {
++    // Clipville: o cartão do Codex (0.10.0) usa a nota da ponte, abaixo, porque o número vem do leitor de uso do Paperclip.
++    if (codex && !isClipville(a)) {
+       const note = codexUsageNote(a, now);
+       setText(r.tipNote, note);
+       setHidden(r.tipNote, !note);
+@@ -427,6 +448,18 @@ export class UsageCards {
        return;
      }
  

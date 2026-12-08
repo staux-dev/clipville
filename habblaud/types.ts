@@ -57,6 +57,13 @@ export interface ClipvilleAccountExtra {
   note?: string;
   /** 0.9.1: o número veio do medidor do escritório (meter/meter.mjs), e não da rodada de um agente. */
   meter?: boolean;
+  /**
+   * 0.10.0: a frase da idade do número no cartão, em português, com {0} no lugar da idade (o cartão traduz). Sem ela,
+   * vale a do medidor do escritório ou a da rodada. Usada pelo cartão do Codex.
+   */
+  ageText?: string;
+  /** 0.10.0: o nome da origem do número na dica do cartão, em português (o cartão traduz). Usada pelo cartão do Codex. */
+  origin?: string;
 }
 
 /** Uma opção de uma pergunta. */

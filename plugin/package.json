@@ -1,6 +1,6 @@
 {
   "name": "clipville",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "private": true,
   "description": "Clipville: a pixel-art office for your Paperclip agents, built on the Habblaud office view. By Staux.",
   "license": "MIT",

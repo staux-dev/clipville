@@ -1,7 +1,7 @@
 // Clipville: testes da leitura do uso do plano no registro da rodada (usage-log.ts). Rodam na montagem, pelo vitest do
 // Habblaud (build.sh). O formato é o do Paperclip 2026.1117.0, conferido num registro real em 07/12/2026.
 import { describe, expect, it } from 'vitest';
-import { lastUsage, meterReadings, usageEvent } from './usage-log';
+import { codexReading, lastUsage, meterReadings, meterStatuses, usageEvent } from './usage-log';
 
 /** O aviso de uso como o Claude Code escreve (uma linha do stream-json). */
 const event = (five: number, week: number, fiveReset = 1796599200, weekReset = 1796788800): string =>
@@ -130,5 +130,59 @@ describe('números do medidor de uso (0.9.1), que chegam com a resposta da prese
     ]);
     expect([...(m?.keys() ?? [])]).toEqual(['cv:fora']);
     expect(m?.get('cv:fora')).toEqual({ fiveHour: { utilization: 100 }, sevenDay: { utilization: 0 }, fetchedAt: 5 });
+  });
+});
+
+describe('estado do medidor dentro da extensão (0.10.0), que chega com a resposta da presença', () => {
+  it('cada conta ligada vira uma entrada pelo código da conexão; erro sem motivo conhecido vira "no_reading"', () => {
+    const m = meterStatuses([
+      { connectionId: 'conexao-1', state: 'ok', measuredAt: 1_000 },
+      { connectionId: 'conexao-2', state: 'error', code: 'key_refused', at: 2_000, measuredAt: 1_000 },
+      { connectionId: 'conexao-3', state: 'error', code: 'rm -rf', at: 3_000 },
+      { connectionId: 'conexao-4', state: 'waiting' },
+    ]);
+    expect(m?.get('conexao-1')).toEqual({ state: 'ok', measuredAt: 1_000 });
+    expect(m?.get('conexao-2')).toEqual({ state: 'error', code: 'key_refused', at: 2_000, measuredAt: 1_000 });
+    expect(m?.get('conexao-3')).toEqual({ state: 'error', code: 'no_reading', at: 3_000 });
+    expect(m?.get('conexao-4')).toEqual({ state: 'waiting' });
+  });
+
+  it('sem lista: null (processo de fundo antigo); entrada fora do formato fica de fora', () => {
+    expect(meterStatuses(undefined)).toBeNull();
+    const m = meterStatuses([{ connectionId: 'a b', state: 'ok' }, { connectionId: 'x', state: 'ligado' }, null, { connectionId: 'y', state: 'ok', at: -1 }]);
+    expect([...(m?.keys() ?? [])]).toEqual(['y']);
+    expect(m?.get('y')).toEqual({ state: 'ok' });
+  });
+});
+
+describe('uso do Codex pelo leitor de uso do Paperclip (0.10.0)', () => {
+  const body = {
+    status: 'ok',
+    checkedAt: '2026-12-07T20:00:00.000Z',
+    limits: [
+      { id: 'codex.primary_window', scope: null, windowDurationSeconds: 18000, usedPercent: 12.5, resetsAt: '2026-12-07T23:00:00.000Z' },
+      { id: 'codex.secondary_window', scope: null, windowDurationSeconds: 604800, usedPercent: 40, resetsAt: '2026-12-12T00:00:00.000Z' },
+      { id: 'code_review.primary_window', scope: 'code_review', windowDurationSeconds: 18000, usedPercent: 99 },
+      { id: 'spend_control', scope: null, usedPercent: 80 },
+    ],
+  };
+
+  it('a janela principal é a de 5 horas e a secundária, a da semana; revisão de código e gasto ficam de fora', () => {
+    expect(codexReading(body, 5)).toEqual({
+      fiveHour: { utilization: 12.5, resetsAt: Date.parse('2026-12-07T23:00:00.000Z') },
+      sevenDay: { utilization: 40, resetsAt: Date.parse('2026-12-12T00:00:00.000Z') },
+      fetchedAt: Date.parse('2026-12-07T20:00:00.000Z'),
+    });
+  });
+
+  it('sem a duração, vale primária = 5 horas e secundária = semana; número preso de 0 a 100', () => {
+    const r = codexReading({ status: 'ok', limits: [{ id: 'codex.secondary_window', usedPercent: 130 }] }, 77);
+    expect(r).toEqual({ sevenDay: { utilization: 100 }, fetchedAt: 77 });
+  });
+
+  it('erro do Paperclip, sem permissão ou sem janelas: null', () => {
+    expect(codexReading({ status: 'unavailable', errorCode: 'permission_denied', limits: [] }, 1)).toBeNull();
+    expect(codexReading({ status: 'ok', limits: [{ id: 'spend_control', usedPercent: 3 }] }, 1)).toBeNull();
+    expect(codexReading(null, 1)).toBeNull();
   });
 });

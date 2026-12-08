@@ -4,6 +4,8 @@
 // ao lado da configuração. Desde a 0.9.0 sabe também quem está com o Clipville aberto (a presença), só na memória.
 // Desde a 0.9.1 lê os números do medidor de uso (meter/meter.mjs), um arquivo por conta numa pasta, e os manda junto
 // com a presença, só para quem é da empresa da leitura.
+// Desde a 0.10.0 ele mesmo mede o uso das contas de assinatura do Claude ligadas ao medidor (a chave fica no cofre do
+// Paperclip), sem programa nem passo no servidor; ver "o medidor dentro da extensão", mais abaixo.
 // O resto da tela continua lendo o Paperclip pelo navegador de quem abre a página.
 // O build empacota o SDK do Paperclip e os formatos (../habblaud/office-format.js, character-format.js e
 // meter-format.js) junto (worker.js).
@@ -16,12 +18,33 @@
 //   é conferido na lista de membros a cada gravação;
 // - a empresa é a que o Paperclip conferiu e mandou junto (params.companyId), nunca a do corpo do pedido;
 // - a configuração e os bonecos são conferidos inteiros antes de gravar, e o log não leva o conteúdo.
-import { readdir, readFile, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { definePlugin, runWorker } from "@paperclipai/plugin-sdk";
 import { cleanConfig } from "../habblaud/office-format.js";
 import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, cleanCharacters } from "../habblaud/character-format.js";
-import { METER_LIMITS, cleanMeterReading } from "../habblaud/meter-format.js";
+import { METER_CLAUDE_ARGS, METER_LIMITS, cleanMeterConfig, cleanMeterReading, meterFailure, readingFromStream } from "../habblaud/meter-format.js";
+
+// ------------------------------------------------------------------ o relógio do medidor (0.10.0)
+// O relógio do medidor nasce aqui, quando o arquivo é carregado, e não dentro do setup(): o kit do Paperclip marca cada
+// chamada ao Paperclip com o pedido em andamento (AsyncLocalStorage), e um relógio criado dentro de um pedido levaria a
+// marca de um pedido que já terminou (o Paperclip recusaria as chamadas dele). Criado aqui, ele não leva marca nenhuma,
+// e o Paperclip trata as chamadas como trabalho da própria extensão, permitido só para as empresas que têm configuração
+// da extensão guardada (as que ligaram o medidor). `unref`: o relógio sozinho não segura o processo de pé.
+const METER_TICK_MS = 10_000;
+let meterTick = null;
+/** O gancho de configuração da extensão (onConfigChanged, no fim do arquivo) chega ao medidor por aqui. */
+let onMeterConfig = null;
+setInterval(() => {
+  if (meterTick) void meterTick().catch(() => undefined);
+}, METER_TICK_MS).unref?.();
+
+/** Para os testes e a prévia: roda uma volta do relógio do medidor agora e espera ela acabar. */
+export function runMeterTickForTest() {
+  return meterTick ? meterTick() : Promise.resolve();
+}
 
 const KEY = "config";
 const PREV = "config.prev";
@@ -32,6 +55,8 @@ const CHARS_PREV = "characters.prev";
 const EDIT_ROLES = new Set(["owner", "admin"]);
 
 const plugin = definePlugin({
+  // 0.10.0: a configuração da extensão (o medidor de uso) é por empresa, e um processo só atende todas.
+  multiCompanyConfig: true,
   async setup(ctx) {
     const at = (companyId, stateKey) => ({ scopeKind: "company", scopeId: companyId, stateKey });
 
@@ -301,12 +326,188 @@ const plugin = definePlugin({
       return meterReadings.filter((r) => r.companyId === companyId).map(({ companyId: _company, ...r }) => r);
     }
 
+    // ---------------------------------------------------------------- o medidor dentro da extensão (0.10.0)
+    // Sem programa nem passo no servidor: quem administra a instalação cola a chave da assinatura (`claude setup-token`)
+    // na aba "Contas de IA" da janela "Configurar escritório"; a tela guarda a chave no cofre do Paperclip e liga o
+    // segredo à configuração da extensão (usageMeters). Aqui, de 5 em 5 minutos por conta, e só enquanto alguém da
+    // empresa está com o Clipville à vista, o processo de fundo lê a chave no cofre na hora (ctx.secrets.resolve; ela
+    // não é guardada, nem escrita em registro, nem mandada para a tela), faz ao Claude Code a menor pergunta possível e
+    // guarda só os números, na memória. A tela os recebe junto com a presença, como os do medidor de fora.
+    const METER_EVERY_MS = 5 * 60_000;
+    const METER_CONFIG_TTL_MS = 5 * 60_000;
+    const METER_TIMEOUT_MS = 90_000;
+    /** Por empresa: a configuração do medidor conferida ({ meters, claude }) e a hora em que foi lida. */
+    const meterConfigs = new Map();
+    /** Por "empresa:conexão": { lastTry, secretId, reading?, measuredAt?, error?: { code, at } } (horas em ms). */
+    const meterStates = new Map();
+    let measuring = null;
+
+    const meterKey = (companyId, connectionId) => `${companyId}:${connectionId}`;
+    const refOf = (m) => `${m.token.secretId}:${m.token.version ?? "latest"}`;
+
+    /** Passa a valer a configuração do medidor de uma empresa. Conta que saiu, ou de chave trocada, começa do zero. */
+    function applyMeterConfig(companyId, raw, now) {
+      const cfg = cleanMeterConfig(raw);
+      meterConfigs.set(companyId, { ...cfg, at: now });
+      const keep = new Map(cfg.meters.map((m) => [meterKey(companyId, m.connectionId), refOf(m)]));
+      for (const [k, st] of meterStates) {
+        if (!k.startsWith(`${companyId}:`)) continue;
+        if (keep.get(k) !== st.ref) meterStates.delete(k);
+      }
+      return cfg;
+    }
+    onMeterConfig = (raw, companyId) => {
+      if (typeof companyId === "string" && companyId) applyMeterConfig(companyId, raw, Date.now());
+    };
+
+    /** A configuração do medidor de uma empresa: a guardada na memória, ou lida de novo depois de 5 minutos. */
+    async function meterConfigOf(companyId, now) {
+      const hit = meterConfigs.get(companyId);
+      if (hit && now - hit.at < METER_CONFIG_TTL_MS) return hit;
+      let raw;
+      try {
+        raw = await ctx.config.get(companyId);
+      } catch {
+        // O Paperclip não respondeu: continua a configuração que já valia (ou nenhuma), e tenta de novo em 5 minutos.
+        if (hit) {
+          hit.at = now;
+          return hit;
+        }
+        raw = null;
+      }
+      return applyMeterConfig(companyId, raw, now);
+    }
+
+    /** As empresas com alguém olhando o Clipville agora (uma aba à vista, que avisou há menos de 90 segundos). */
+    function watchedCompanies(now) {
+      const out = [];
+      for (const [companyId, people] of presence) {
+        let seen = false;
+        for (const p of people.values()) {
+          for (const t of p.tabs.values()) if (t.visible && now - t.at <= PRESENCE_TTL_MS) seen = true;
+        }
+        if (seen) out.push(companyId);
+      }
+      return out;
+    }
+
+    function runClaude(command, env) {
+      return new Promise((resolve) => {
+        execFile(command, [...METER_CLAUDE_ARGS], { env, timeout: METER_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) =>
+          resolve({ err, stdout: String(stdout ?? "") }),
+        );
+      });
+    }
+
+    /** Uma medição de uma conta. Nunca lança: o resultado (números ou motivo da falha) fica no estado da conta. */
+    async function measure(companyId, m, command) {
+      const k = meterKey(companyId, m.connectionId);
+      const st = { ...(meterStates.get(k) ?? {}), lastTry: Date.now(), ref: refOf(m) };
+      meterStates.set(k, st);
+      const fail = (code) => {
+        st.error = { code, at: Date.now() };
+        ctx.logger.warn("Clipville: o medidor de uso não mediu", { companyId, connectionId: m.connectionId, code });
+      };
+      let token = "";
+      try {
+        const v = await ctx.secrets.resolve(m.token, { companyId, configPath: m.configPath });
+        token = typeof v === "string" ? v.trim() : "";
+      } catch {
+        token = "";
+      }
+      if (!token) return fail("key_unavailable");
+      let home = "";
+      try {
+        // Uma pasta só desta medição, para o Claude Code guardar o que precisa; apagada no fim.
+        home = await mkdtemp(join(tmpdir(), "clipville-meter-"));
+        const env = {
+          PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+          HOME: home,
+          LANG: "C.UTF-8",
+          CLAUDE_CODE_OAUTH_TOKEN: token,
+          DISABLE_AUTOUPDATER: "1",
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        };
+        token = "";
+        const started = Date.now();
+        const { err, stdout } = await runClaude(command, env);
+        const reading = readingFromStream(stdout);
+        if (!reading) return fail(meterFailure(err, stdout));
+        st.reading = reading;
+        st.measuredAt = Date.now();
+        delete st.error;
+        ctx.logger.info("Clipville: medidor de uso mediu", {
+          companyId,
+          connectionId: m.connectionId,
+          fiveHour: reading.fiveHour?.utilization ?? null,
+          sevenDay: reading.sevenDay?.utilization ?? null,
+          ms: Date.now() - started,
+        });
+      } catch {
+        fail("no_reading");
+      } finally {
+        if (home) await rm(home, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
+
+    /** Uma volta do relógio: mede, uma conta por vez, as que estão há 5 minutos sem tentativa numa empresa vista agora. */
+    async function tick() {
+      const now = Date.now();
+      for (const companyId of watchedCompanies(now)) {
+        const cfg = meterConfigs.get(companyId);
+        if (!cfg) continue;
+        for (const m of cfg.meters) {
+          const st = meterStates.get(meterKey(companyId, m.connectionId));
+          if (st && Date.now() - st.lastTry < METER_EVERY_MS) continue;
+          await measure(companyId, m, cfg.claude);
+        }
+      }
+    }
+    meterTick = () => (measuring ??= tick().finally(() => (measuring = null)));
+
+    /** Os números medidos aqui para uma empresa, no mesmo formato dos do medidor de fora. */
+    function ownReadings(companyId) {
+      const cfg = meterConfigs.get(companyId);
+      const out = [];
+      for (const m of cfg?.meters ?? []) {
+        const st = meterStates.get(meterKey(companyId, m.connectionId));
+        if (st?.reading && st.measuredAt) out.push({ connectionId: m.connectionId, measuredAt: st.measuredAt, ...st.reading });
+      }
+      return out;
+    }
+
+    /** Como está o medidor de cada conta ligada: para a aba "Contas de IA" e a dica do cartão. Sem código de segredo. */
+    function meterStatus(companyId) {
+      const cfg = meterConfigs.get(companyId);
+      return (cfg?.meters ?? []).map((m) => {
+        const st = meterStates.get(meterKey(companyId, m.connectionId));
+        if (!st) return { connectionId: m.connectionId, state: "waiting" };
+        if (st.error && (!st.measuredAt || st.error.at >= st.measuredAt)) {
+          return { connectionId: m.connectionId, state: "error", code: st.error.code, at: st.error.at, ...(st.measuredAt ? { measuredAt: st.measuredAt } : {}) };
+        }
+        return st.measuredAt ? { connectionId: m.connectionId, state: "ok", measuredAt: st.measuredAt } : { connectionId: m.connectionId, state: "waiting" };
+      });
+    }
+
+    /** Os números da empresa: os do medidor de fora e os medidos aqui; da mesma conta, vale o mais novo. */
+    async function usageFor(companyId, now) {
+      const byConn = new Map();
+      for (const r of [...(await meterFor(companyId, now)), ...ownReadings(companyId)]) {
+        const prev = byConn.get(r.connectionId);
+        if (!prev || r.measuredAt > prev.measuredAt) byConn.set(r.connectionId, r);
+      }
+      return [...byConn.values()];
+    }
+
     ctx.actions.register("presence", async (params, context) => {
       const who = person(params, context);
       if (!who.ok) return who;
       const now = Date.now();
       const members = await membersOf(who.companyId, now);
       if (!members.has(who.userId)) return { ok: false, code: "forbidden" };
+      // A configuração do medidor é lida aqui, dentro do pedido de quem é da empresa (de 5 em 5 minutos, ou na hora em
+      // que ela muda): o relógio só usa a guardada.
+      await meterConfigOf(who.companyId, now);
       let company = presence.get(who.companyId);
       if (!company) presence.set(who.companyId, (company = new Map()));
       for (const [userId, p] of company) {
@@ -330,10 +531,15 @@ const plugin = definePlugin({
       const people = [...company]
         .sort((a, b) => a[1].since - b[1].since)
         .map(([userId, p]) => ({ userId, visible: [...p.tabs.values()].some((t) => t.visible), since: new Date(p.since).toISOString() }));
-      return { ok: true, people, usage: await meterFor(who.companyId, now) };
+      return { ok: true, people, usage: await usageFor(who.companyId, now), meters: meterStatus(who.companyId) };
     });
 
-    ctx.logger.info("Clipville 0.9.2 pronto: guarda a configuração do escritório e os bonecos, sabe quem está com o Clipville aberto e repassa os números do medidor de uso; a tela lê o Paperclip pelo navegador de quem abre a página.");
+    ctx.logger.info("Clipville 0.10.0 pronto: guarda a configuração do escritório e os bonecos, sabe quem está com o Clipville aberto e mede o uso das contas de assinatura ligadas ao medidor; a tela lê o Paperclip pelo navegador de quem abre a página.");
+  },
+  // 0.10.0: a configuração da extensão mudou (alguém ligou, trocou ou desligou o medidor) ou chegou na partida do
+  // processo. Sem este gancho, o Paperclip reiniciaria o processo a cada mudança, e a presença (só na memória) se perderia.
+  async onConfigChanged(config, change) {
+    onMeterConfig?.(config, change?.companyId);
   },
 });
 

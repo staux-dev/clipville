@@ -2,7 +2,7 @@
 // O kit do Paperclip é trocado por um substituto mínimo, só para carregar o arquivo. Rodar:
 //   node --test clipville/plugin/worker.test.mjs
 import { registerHooks } from 'node:module';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -21,7 +21,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { default: plugin } = await import('./worker.src.js');
+const { default: plugin, runMeterTickForTest } = await import('./worker.src.js');
 
 const CO = 'cccccccc-0000-4000-8000-000000000001';
 const OTHER = '11111111-2222-3333-4444-555555555555';
@@ -31,6 +31,10 @@ const VISITA = 'visitante-0001';
 
 function fakeCtx() {
   const state = new Map();
+  // 0.10.0: a configuração da extensão por empresa e o cofre (código do segredo -> valor), e quem pediu o quê ao cofre.
+  const configs = new Map();
+  const secrets = new Map();
+  const resolved = [];
   const data = new Map();
   const actions = new Map();
   const logs = [];
@@ -65,9 +69,21 @@ function fakeCtx() {
     },
     data: { register: (k, fn) => data.set(k, fn) },
     actions: { register: (k, fn) => actions.set(k, fn) },
-    logger: { info: (m, meta) => logs.push({ m, meta }), warn() {}, error() {}, debug() {} },
+    config: {
+      async get(companyId) {
+        return structuredClone(configs.get(companyId) ?? {});
+      },
+    },
+    secrets: {
+      async resolve(ref, opts) {
+        resolved.push({ ref, opts });
+        if (!secrets.has(ref?.secretId)) throw new Error('Secret is not bound to plugin');
+        return secrets.get(ref.secretId);
+      },
+    },
+    logger: { info: (m, meta) => logs.push({ m, meta }), warn: (m, meta) => logs.push({ m, meta, warn: true }), error() {}, debug() {} },
   };
-  return { ctx, state, data, actions, logs };
+  return { ctx, state, data, actions, logs, configs, secrets, resolved };
 }
 
 async function setup() {
@@ -336,8 +352,8 @@ test('presença: cada pessoa vê as outras, por ordem de chegada, com a aba à v
   tc.mock.timers.enable({ apis: ['Date'], now: T0 });
   const t = await setup();
   const a = await t.act('presence', { visible: true });
-  // Sem a pasta do medidor, a lista de números vem vazia (a instalação não tem medidor).
-  assert.deepEqual(a, { ok: true, people: [{ userId: DONO, visible: true, since: '2026-12-07T14:00:00.000Z' }], usage: [] });
+  // Sem a pasta do medidor nem o medidor da extensão ligado, as listas de números e de medidores vêm vazias.
+  assert.deepEqual(a, { ok: true, people: [{ userId: DONO, visible: true, since: '2026-12-07T14:00:00.000Z' }], usage: [], meters: [] });
   tc.mock.timers.tick(5_000);
   const b = await t.act('presence', { visible: false }, t.as('user', ADMIN));
   assert.deepEqual(b.people, [
@@ -506,4 +522,133 @@ test('código "__proto__" não troca o protótipo do mapa guardado', async () =>
   assert.equal(Object.getPrototypeOf(r.items), Object.prototype);
   assert.deepEqual(JSON.parse(JSON.stringify((await t.read()).characters.items)), JSON.parse('{"__proto__": {"look": "f"}}'));
   assert.equal((await t.act('reset-character', { agentId: '__proto__' })).rev, 2);
+});
+
+// ------------------------------------------------------------------ o medidor dentro da extensão (0.10.0)
+
+const GOOD_KEY = 'sk-ant-oat01-chave-boa-de-teste-0123456789';
+const SECRET_GOOD = 'aaaaaaaa-0000-4000-8000-000000000001';
+const SECRET_BAD = 'aaaaaaaa-0000-4000-8000-000000000002';
+const SECRET_GONE = 'aaaaaaaa-0000-4000-8000-000000000003';
+const CONN = 'conexao-max-0001';
+
+/** Um Claude Code de mentira: anota cada chamada e responde como o de verdade (aviso de uso com a chave boa; 401 sem ela). */
+function fakeClaude(tc) {
+  const dir = mkdtempSync(join(tmpdir(), 'cv-claude-falso-'));
+  tc.after(() => rmSync(dir, { recursive: true, force: true }));
+  const log = join(dir, 'chamadas.txt');
+  const path = join(dir, 'claude-falso.mjs');
+  writeFileSync(
+    path,
+    `#!/usr/bin/env node
+import { appendFileSync } from 'node:fs';
+const t = process.env.CLAUDE_CODE_OAUTH_TOKEN ?? '';
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2), home: process.env.HOME ?? '', good: t === ${JSON.stringify(GOOD_KEY)}, keyInArgs: t !== '' && process.argv.join(' ').includes(t), env: Object.keys(process.env).sort() }) + '\\n');
+if (t === ${JSON.stringify(GOOD_KEY)}) {
+  console.log(JSON.stringify({ type: 'system', subtype: 'init' }));
+  console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.06, resetsAt: 1796679600 }, seven_day: { utilization: 0.36, resetsAt: 1796788800 } } } }));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success' }));
+} else {
+  console.log(JSON.stringify({ type: 'system', subtype: 'api_retry', error_status: 401, error: 'authentication_failed' }));
+}
+`,
+    { mode: 0o755 },
+  );
+  return { path, calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []) };
+}
+
+const meterCfg = (claude, secretId = SECRET_GOOD, extra = {}) => ({ usageMeters: [{ connectionId: CONN, token: { type: 'secret_ref', secretId } }], claudeCommand: claude, ...extra });
+
+test('medidor da extensão: mede só com alguém olhando, uma vez a cada 5 minutos por conta; a chave não aparece em lugar nenhum', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const fake = fakeClaude(tc);
+  const t = await setup();
+  t.configs.set(CO, meterCfg(fake.path));
+  t.secrets.set(SECRET_GOOD, GOOD_KEY);
+  // Ninguém olhando: o relógio não mede.
+  await runMeterTickForTest();
+  assert.equal(fake.calls().length, 0, 'sem ninguém na empresa, nenhuma medição');
+  // Alguém com a aba escondida: também não.
+  const hidden = await t.act('presence', { visible: false, tab: 'neo' });
+  assert.deepEqual(hidden.meters, [{ connectionId: CONN, state: 'waiting' }]);
+  await runMeterTickForTest();
+  assert.equal(fake.calls().length, 0, 'aba escondida não conta');
+  // Com a aba à vista, a próxima volta do relógio mede.
+  await t.act('presence', { visible: true, tab: 'neo' });
+  await runMeterTickForTest();
+  const calls = fake.calls();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].good, true, 'a chave do cofre chegou ao Claude Code');
+  assert.equal(calls[0].keyInArgs, false, 'a chave não vai na linha de comando');
+  assert.deepEqual(calls[0].args, ['-p', 'ok', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--tools', '', '--system-prompt', 'Responda apenas: ok', '--max-turns', '1', '--no-session-persistence', '--strict-mcp-config']);
+  assert.ok(calls[0].home && !existsSync(calls[0].home), 'a pasta de trabalho da medição foi apagada');
+  assert.deepEqual(t.resolved.map((x) => x.opts), [{ companyId: CO, configPath: 'usageMeters.0.token' }]);
+  const r = await t.act('presence', { visible: true, tab: 'neo' });
+  assert.deepEqual(r.usage, [{ connectionId: CONN, measuredAt: T0, fiveHour: { utilization: 6, resetsAt: 1796679600_000 }, sevenDay: { utilization: 36, resetsAt: 1796788800_000 } }]);
+  assert.deepEqual(r.meters, [{ connectionId: CONN, state: 'ok', measuredAt: T0 }]);
+  // Nem registro nem resposta levam a chave ou o código do segredo.
+  assert.ok(!JSON.stringify(t.logs).includes(GOOD_KEY) && !JSON.stringify(r).includes(GOOD_KEY));
+  assert.ok(!JSON.stringify(r).includes(SECRET_GOOD));
+  // Antes de 5 minutos, não mede de novo; depois, mede.
+  tc.mock.timers.tick(299_999);
+  await t.act('presence', { visible: true, tab: 'neo' });
+  await runMeterTickForTest();
+  assert.equal(fake.calls().length, 1);
+  tc.mock.timers.tick(1);
+  await runMeterTickForTest();
+  assert.equal(fake.calls().length, 2);
+});
+
+test('medidor da extensão: chave recusada, segredo fora do cofre e programa que não existe viram estado de erro com o motivo', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const fake = fakeClaude(tc);
+  const t = await setup();
+  t.secrets.set(SECRET_BAD, 'sk-ant-oat01-chave-que-a-anthropic-recusa');
+  const errorOf = async () => (await t.act('presence', { visible: true, tab: 'neo' })).meters[0];
+  t.configs.set(CO, meterCfg(fake.path, SECRET_BAD));
+  await t.act('presence', { visible: true, tab: 'neo' });
+  await runMeterTickForTest();
+  assert.deepEqual(await errorOf(), { connectionId: CONN, state: 'error', code: 'key_refused', at: T0 });
+  // Outra chave: a configuração muda (como pela tela), a conta começa do zero e mede na próxima volta.
+  await plugin.definition.onConfigChanged(meterCfg(fake.path, SECRET_GONE), { companyId: CO });
+  assert.deepEqual((await t.act('presence', { visible: true, tab: 'neo' })).meters, [{ connectionId: CONN, state: 'waiting' }]);
+  await runMeterTickForTest();
+  assert.equal((await errorOf()).code, 'key_unavailable');
+  assert.equal(fake.calls().length, 1, 'sem chave, o Claude Code nem é chamado');
+  await plugin.definition.onConfigChanged(meterCfg('/caminho/que/nao/existe/claude'), { companyId: CO });
+  t.secrets.set(SECRET_GOOD, GOOD_KEY);
+  await runMeterTickForTest();
+  assert.equal((await errorOf()).code, 'no_claude');
+  assert.ok(!JSON.stringify(t.logs).includes('chave-que-a-anthropic-recusa'));
+});
+
+test('medidor da extensão: conta tirada da configuração some da resposta; outra empresa não vê nada; configuração torta não mede', async (tc) => {
+  tc.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const fake = fakeClaude(tc);
+  const t = await setup();
+  t.secrets.set(SECRET_GOOD, GOOD_KEY);
+  t.configs.set(CO, meterCfg(fake.path));
+  await t.act('presence', { visible: true, tab: 'neo' });
+  await runMeterTickForTest();
+  assert.equal((await t.act('presence', { visible: true, tab: 'neo' })).usage.length, 1);
+  assert.deepEqual(await t.act('presence', { visible: true, companyId: OTHER }, t.as('user', DONO, OTHER)), { ok: false, code: 'forbidden' });
+  await plugin.definition.onConfigChanged({ usageMeters: [] }, { companyId: CO });
+  const off = await t.act('presence', { visible: true, tab: 'neo' });
+  assert.deepEqual(off.meters, []);
+  assert.deepEqual(off.usage, [], 'desligado, o número medido aqui sai junto');
+  // Configuração torta (código de segredo que não é UUID, programa com "..", conta repetida): só o que presta vale.
+  await plugin.definition.onConfigChanged(
+    {
+      claudeCommand: '/usr/../bin/sh',
+      usageMeters: [
+        { connectionId: 'x y', token: { type: 'secret_ref', secretId: SECRET_GOOD } },
+        { connectionId: CONN, token: { type: 'secret_ref', secretId: 'nao-e-uuid' } },
+        { connectionId: CONN, token: SECRET_GOOD },
+      ],
+    },
+    { companyId: CO },
+  );
+  assert.deepEqual((await t.act('presence', { visible: true, tab: 'neo' })).meters, []);
+  await runMeterTickForTest();
+  assert.equal(fake.calls().length, 1);
 });
