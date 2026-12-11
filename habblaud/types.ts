@@ -46,6 +46,34 @@ export interface ClipvilleAgentExtra {
   lastRun?: { startedAt: number; durationMs?: number; running?: boolean; failed?: boolean };
   /** O pedido que o agente espera e que dá para responder pelo Clipville (o mais antigo, quando há vários). */
   card?: ClipvilleCard;
+  /**
+   * 0.12.0: o agente espera uma resposta de outra pessoa (o cartão é de uma tarefa que ela pediu). Não levanta a mão nem
+   * conta no "precisa de você": quem abre a tela só fica sabendo. `who` é o nome da pessoa no Clipville.
+   */
+  waitingOther?: { who: string; reason: string; at: number };
+  /**
+   * 0.12.0: os seus pedidos que estão com este agente (tarefas principais em que você é a pessoa responsável) e como
+   * andam, para a janela de conversa dizer quem trabalha neles agora. Os concluídos ficam uns minutos na lista.
+   */
+  requests?: ClipvilleRequest[];
+}
+
+/**
+ * Um pedido seu e como ele anda (0.12.0). `state`: `step` (um agente trabalha numa etapa), `self` (o próprio agente
+ * trabalha no pedido), `queued` (uma etapa ou o pedido na fila), `waiting` (espera uma resposta sua), `open` (aberto,
+ * sem nada em andamento agora), `done` e `cancelled` (fechado há pouco).
+ */
+export interface ClipvilleRequest {
+  id: string;
+  ref: string;
+  title: string;
+  state: 'step' | 'self' | 'queued' | 'waiting' | 'open' | 'done' | 'cancelled';
+  /** Quem trabalha ou está na fila (o nome do agente). */
+  who?: string;
+  /** A etapa em andamento ou na fila ("STA-110"). */
+  stepRef?: string;
+  /** Desde quando está assim (ms). */
+  at?: number;
 }
 
 /**

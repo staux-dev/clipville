@@ -15,14 +15,23 @@ By [>_ staux](https://staux.dev).
   (hand raised) and who failed on the last run. An activity column follows what happens, and a "Social life" window
   keeps the games the characters play apart from the work.
 - **Answer from the office.** Questions, confirmations and approval requests open in the agent panel. Approval pages
-  open in a sandboxed window, and "Approve" stays locked until you open them.
+  open in a sandboxed window, and "Approve" stays locked until you open them. A request belongs to the person who asked
+  for the task: only they get the card and the raised hand. Everyone else sees the agent as "Waiting for <name>".
 - **Chat and hand out work.** Talk to any agent, create a task for your coordinator, comment on open tasks, attach
   files (or paste a screenshot) and follow the task in the same window, with a typing indicator while the agent runs.
+  Below the agent's status, the chat lists your open requests with that agent and where each one stands, including
+  which agent is working on which step.
+- **Request forms.** A button in a coordinator's panel can open a form you define in the office configuration (key
+  `forms`, edited through Export and Import; `habblaud/form-format.js` checks it): fields, sections that show up
+  depending on the answers, and files. Sending it creates a task for that agent with the answers
+  in a JSON block. A form can also add the web addresses it asks for to a research agent's network allowlist.
 - **Plan usage in the top bar.** One card per Claude subscription account, with the 5-hour and weekly windows and when
   each one resets. The numbers cover the whole account. They come from the latest run of an agent on that account
   (Claude Code writes them in the run log) or, with the usage meter turned on (below), from a measurement every 5
   minutes while someone has Clipville on screen; the newest number wins. Agents on a Codex subscription get a card
-  too, read from Paperclip's own usage reader.
+  too, read from Paperclip's own usage reader. Cards keep a fixed size: when they don't all fit, arrows on each side
+  page through them. Two connections to the same subscription can be marked as one ("Same subscription as") and share
+  a card. Agents set to run on the requester's account show the account of the person each run was for.
 - **Who is in the office.** A row of faces next to the Paperclip button shows who has Clipville open right now, you
   first. A greyed-out face means none of that person's Clipville tabs is visible.
 - **Configure the office from the screen.** Rooms, who sits where, the name and colour of each AI account, and the
@@ -63,6 +72,11 @@ By [>_ staux](https://staux.dev).
   "Turn off" deletes it from there.
 - "My day" and the timelapse are rebuilt in the browser from Paperclip's run history (the last 1,000 runs, up to 30
   days). Nothing is recorded.
+- A request form changes one thing outside the plugin, and only when it has address fields tied to an agent: the
+  browser adds those sites to that agent's `networkAllowlist` through the Paperclip API, with the sender's session, so
+  Paperclip's permissions decide. If that write fails, the task is created anyway, with a note saying so.
+- Every call to Paperclip has a time limit (25 seconds to read, 45 to send an answer, 5 minutes to upload a file), so
+  a request that never comes back can't leave a button stuck.
 
 ## Requirements
 

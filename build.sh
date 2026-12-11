@@ -49,7 +49,8 @@ git apply --whitespace=nowarn "$PATCH"
 mkdir -p client/src/clipville
 for f in adapter.ts ui.ts help.ts agent-extra.ts answer-card.ts attachment-view.ts md-lite.ts paperclip-link.ts chat-model.ts chat-window.ts \
   office-config.ts office-format.js office-format.d.ts character-format.js character-format.d.ts locale-en.ts clipville.css \
-  staux-credito.html history.ts history.test.ts day-extra.ts usage-log.ts usage-log.test.ts; do
+  staux-credito.html history.ts history.test.ts day-extra.ts usage-log.ts usage-log.test.ts \
+  form-format.js form-format.d.ts request-form.ts; do
   cp "$SRC/habblaud/$f" "client/src/clipville/$f"
 done
 cp "$SRC/habblaud/texts.ts" shared/clipville-texts.ts
@@ -65,13 +66,16 @@ fi
 # versão; se uma versão nova do Habblaud mudar uma lista, a montagem para aqui. Desde a 0.8.0, também os testes do
 # histórico do "Meu dia" e da linha do tempo (history.test.ts) têm de passar; desde a 0.9.0, também os da leitura do uso
 # do plano no registro da rodada (usage-log.test.ts); desde a 0.9.1, também os do medidor de uso (meter.test.mjs) e os do
-# processo de fundo (worker.test.mjs: configuração, bonecos, presença por aba e a leitura da pasta do medidor).
+# processo de fundo (worker.test.mjs: configuração, bonecos, presença por aba e a leitura da pasta do medidor). Desde a
+# 0.11.0, também os dos formulários de pedido (form-format.test.mjs) e os da conferência da configuração
+# (office-format.test.mjs), que passa a conferir os formulários.
 rm -rf "$OUT"; mkdir -p "$OUT/dist/ui"
 docker run --rm --user 0:0 \
   -v "$HB":/app -v "$SRC":/src:ro -v "$OUT":/out -v "$PC_MODULES":/pc:ro -w /app \
   -e NODE_PATH=/pc -e npm_config_update_notifier=false "$IMAGE" sh -ec '
     CV_HABBLAUD=/app node --test --test-reporter=dot /src/habblaud/character-format.test.mjs
     node --test --test-reporter=dot /src/meter/meter.test.mjs /src/plugin/worker.test.mjs
+    node --test --test-reporter=dot /src/habblaud/form-format.test.mjs /src/habblaud/office-format.test.mjs
     npm ci --include=dev --ignore-scripts --no-audit --no-fund --loglevel=error
     ./node_modules/.bin/vitest run client/src/clipville/history.test.ts client/src/clipville/usage-log.test.ts
     ./node_modules/.bin/tsc --noEmit -p tsconfig.json

@@ -114,6 +114,20 @@ test('contas: conexão, nome, letra e cor', () => {
   assert.deepEqual(r.config.accounts, [{ match: 'c', color: '#abcdef' }]);
 });
 
+test('contas: a mesma assinatura em duas conexões (sameAs, 0.12.0)', () => {
+  const ok = cleanConfig({ version: 1, accounts: [{ match: 'pessoal', name: 'Max pessoal' }, { match: 'empresa', sameAs: ' pessoal ' }] });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.config.accounts, [{ match: 'pessoal', name: 'Max pessoal' }, { match: 'empresa', sameAs: 'pessoal' }]);
+  // Vazio é o mesmo que nada.
+  assert.deepEqual(cleanConfig({ version: 1, accounts: [{ match: 'a', name: 'A', sameAs: '' }] }).config.accounts, [{ match: 'a', name: 'A' }]);
+  fails({ version: 1, accounts: [{ match: 'a', sameAs: 'a' }] }, /dela mesma/);
+  fails({ version: 1, accounts: [{ match: 'a', sameAs: 7 }] }, /não entende/);
+  fails({ version: 1, accounts: [{ match: 'a', sameAs: 'x'.repeat(121) }] }, /não entende/);
+  // Um nível só: nem cadeia, nem as duas apontando uma para a outra.
+  fails({ version: 1, accounts: [{ match: 'a', sameAs: 'b' }, { match: 'b', sameAs: 'c' }] }, /por sua vez/);
+  fails({ version: 1, accounts: [{ match: 'a', sameAs: 'b' }, { match: 'b', sameAs: 'a' }] }, /por sua vez/);
+});
+
 test('pessoas: código, nome de até 24 letras, repetidos e vazios saem', () => {
   fails({ version: 1, people: {} }, /lista de pessoas/);
   fails({ version: 1, people: ['Ana'] }, /pessoa 1 está num formato/);

@@ -4,6 +4,7 @@
 // Desde a 0.5.1: três pontinhos que se mexem enquanto o agente trabalha no que a janela mostra, e a lista "Tarefas
 // fechadas", que reabre na janela uma tarefa já concluída ou cancelada.
 import type { AgentInfo } from '../../../shared/types';
+import type { ClipvilleRequest } from '../../../shared/clipville-types';
 import type { UiContext } from '../ui/context';
 import { h, iconButton, setAttr, setHidden, setText } from '../ui/dom';
 import { formatClock } from '../ui/format';
@@ -33,6 +34,31 @@ function elapsed(ms: number): string {
 /** Três pontinhos que se mexem: o agente trabalhando, ou a mensagem subindo. Só enfeite; o texto da linha de estado diz o quê. */
 function dots(): HTMLElement {
   return h('span', { class: 'cv-dots', attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'), h('i'));
+}
+
+/** 0.12.0: a frase de um pedido seu ("Bilbo está trabalhando na STA-110, uma etapa do seu pedido STA-104, há 4 min."). */
+function requestText(r: ClipvilleRequest, now: number): string {
+  const who = r.who || tr('Um agente');
+  const since = r.at ? elapsed(now - r.at) : '';
+  switch (r.state) {
+    case 'step':
+      return since ? tr('{0} está trabalhando na {1}, uma etapa do seu pedido {2}, há {3}.', [who, r.stepRef ?? '', r.ref, since])
+        : tr('{0} está trabalhando na {1}, uma etapa do seu pedido {2}.', [who, r.stepRef ?? '', r.ref]);
+    case 'self':
+      return since ? tr('{0} está trabalhando no seu pedido {1}, há {2}.', [who, r.ref, since]) : tr('{0} está trabalhando no seu pedido {1}.', [who, r.ref]);
+    case 'queued':
+      return r.stepRef ? tr('Seu pedido {0} está na fila: {1} começa a {2} quando puder.', [r.ref, who, r.stepRef])
+        : tr('Seu pedido {0} está na fila: {1} começa quando puder.', [r.ref, who]);
+    case 'waiting':
+      return r.stepRef ? tr('Seu pedido {0} espera uma resposta sua: {1} perguntou na {2}. O cartão está no painel de {1}.', [r.ref, who, r.stepRef])
+        : tr('Seu pedido {0} espera uma resposta sua. O cartão está no painel de {1}.', [r.ref, who]);
+    case 'done':
+      return tr('Seu pedido {0} foi concluído.', [r.ref]);
+    case 'cancelled':
+      return tr('Seu pedido {0} foi cancelado.', [r.ref]);
+    default:
+      return tr('Seu pedido {0} está aberto, e ninguém trabalha nele neste momento.', [r.ref]);
+  }
 }
 
 /** Imagem colada vem como "image.png": ganha um nome que diz quando foi colada ("imagem-142305.png"). */
@@ -84,6 +110,12 @@ const RESULT_MS = 10_000;
 const WAKE_MS = 60_000;
 /** Com o agente ocupado em outra rodada, a sua mensagem espera na fila: os pontinhos ficam até 30 minutos. */
 const QUEUE_MS = 30 * 60_000;
+/**
+ * As linhas da caixa de texto: conversa e comentário, e tarefa nova. Desde a 0.12.0, 4 e 6 (antes, 2 e 4): a caixa
+ * ficou uns 70% mais alta (10/12/2026), para caber um pedido mais longo à vista.
+ */
+const CHAT_ROWS = 4;
+const ORDER_ROWS = 6;
 
 export class ClipvilleChatWindow {
   readonly el: HTMLElement;
@@ -127,6 +159,11 @@ export class ClipvilleChatWindow {
   private account = h('span', { class: 'cv-chat__account' });
   private presence = h('div', { class: 'cv-chat__presence' });
   private complete = h('span');
+  /**
+   * 0.12.0 (10/12/2026): os seus pedidos com este agente e quem trabalha neles agora ("Bilbo está
+   * trabalhando na STA-110, uma etapa do seu pedido STA-104"). Só na conversa e na tarefa nova.
+   */
+  private requests = h('div', { class: 'cv-chat__requests', role: 'status', hidden: true, attrs: { 'aria-label': tr('Seus pedidos com este agente') } });
   private taskHead = h('div', { class: 'cv-chat__task', hidden: true });
   private taskRef = h('strong');
   private taskName = h('span', { class: 'cv-chat__task-title' });
@@ -140,7 +177,7 @@ export class ClipvilleChatWindow {
   private resetRow = h('div', { class: 'cv-chat__reset', hidden: true });
   private taskNote = h('div', { class: 'cv-chat__closed', role: 'status', hidden: true });
   private taskNoteText = h('span');
-  private text = h('textarea', { attrs: { id: 'cv-chat-text', maxlength: CHAT_TEXT_MAX, rows: 2 } });
+  private text = h('textarea', { attrs: { id: 'cv-chat-text', maxlength: CHAT_TEXT_MAX, rows: CHAT_ROWS } });
   private label = h('label', { class: 'cv-chat__label', text: tr('Mensagem'), attrs: { for: 'cv-chat-text' } });
   private hint = h('p', { class: 'cv-chat__hint' });
   private send = this.button(tr('Enviar'), () => void this.submit());
@@ -182,7 +219,7 @@ export class ClipvilleChatWindow {
     this.inputRow.append(this.text, this.send);
     this.status.append(this.sending, this.statusText, this.statusLink, this.retry);
     this.el = h('section', { class: 'ui-term cv-chat', role: 'dialog', hidden: true, attrs: { 'aria-labelledby': this.title.id } },
-      header, h('div', { class: 'cv-chat__tools' }, this.presence, this.complete, this.reset), this.taskHead, this.resetRow,
+      header, h('div', { class: 'cv-chat__tools' }, this.presence, this.complete, this.reset), this.requests, this.taskHead, this.resetRow,
       this.empty, this.messages, this.question,
       h('div', { class: 'cv-chat__composer' }, this.destinations, this.taskNote, this.hint, this.label, this.inputRow, this.attachRow, this.fileInput, this.status),
     );
@@ -294,6 +331,25 @@ export class ClipvilleChatWindow {
     this.focusInput();
     void this.load();
     void this.loadClosed(agentId);
+  }
+
+  /**
+   * Abre a janela na tarefa que outra parte da tela acabou de criar (o formulário de pedido, desde a 0.11.0), do mesmo
+   * jeito que o botão "Tarefa nova" faz depois de enviar: a tarefa entra nos destinos antes de a lista do Paperclip
+   * trazê-la, e a frase do resultado aparece embaixo da caixa de texto.
+   */
+  openCreated(agentId: string, task: { id: string; ref: string; title: string; url: string }, note: string, opener?: HTMLElement | null): void {
+    if (!this.ctx.agent(agentId)?.clipville) return;
+    const { id, ref, title, url } = task;
+    const mine = this.created.get(agentId) ?? [];
+    if (!mine.some((t) => t.id === id)) this.created.set(agentId, [...mine, { id, ref, title }]);
+    const key = agentId + ':' + id;
+    const tt = this.tasks.get(key) ?? { messages: [], loaded: false, error: '' };
+    tt.task ??= { id, ref, title, status: 'todo', statusLabel: tr('a fazer'), open: true, assigneeAgentId: agentId, url };
+    this.tasks.set(key, tt);
+    this.open(agentId, id, opener);
+    this.lastResult = { text: note, at: this.ctx.now() };
+    this.render();
   }
 
   close(restoreFocus = true): void {
@@ -523,6 +579,7 @@ export class ClipvilleChatWindow {
     setHidden(this.complete, inTask || chatBlocked || !url);
     this.renderTaskHead(task);
     setHidden(this.taskHead, !inTask || !task);
+    this.renderRequests(a, !inTask);
     setHidden(this.reset, this.dest !== CHAT || chatBlocked);
     this.reset.disabled = blocked || draft.busy || !!resetDraft?.busy;
     setHidden(this.resetRow, !this.resetOpen);
@@ -539,7 +596,7 @@ export class ClipvilleChatWindow {
     for (const el of [this.label, this.inputRow, this.attachRow]) setHidden(el, !!taskNote);
     this.text.disabled = blocked || this.resetOpen;
     this.text.readOnly = draft.busy;
-    this.text.rows = this.dest === ORDER ? 4 : 2;
+    this.text.rows = this.dest === ORDER ? ORDER_ROWS : CHAT_ROWS;
     setText(this.label, this.dest === CHAT ? tr('Mensagem') : this.dest === ORDER ? tr('Pedido') : task?.ref ? tr('Comentário na {0}', [task.ref]) : tr('Comentário na tarefa'));
     setText(this.send, this.dest === ORDER ? tr('Criar tarefa para {0}', [a.name]) : this.dest === CHAT ? tr('Enviar') : tr('Comentar'));
     const content = !!draft.text.trim() || (this.dest !== ORDER && draft.files.length > 0);
@@ -589,6 +646,32 @@ export class ClipvilleChatWindow {
     setAttr(this.messages, 'aria-label', inTask ? (task?.ref ? tr('Mensagens da {0}', [task.ref]) : tr('Mensagens da tarefa')) : tr('Mensagens da conversa'));
   }
 
+  /** A linha de cada pedido seu com este agente (no máximo 3), com o botão que abre o pedido nesta janela. */
+  private renderRequests(a: AgentInfo, show: boolean): void {
+    const list = show ? (a.clipville?.requests ?? []).slice(0, 3) : [];
+    const now = this.ctx.now();
+    const lines = list.map((r) => ({ r, text: requestText(r, now) }));
+    const key = JSON.stringify(lines.map((x) => [x.r.id, x.r.state, x.text]));
+    setHidden(this.requests, !list.length);
+    if (this.requests.dataset.key === key) return;
+    this.requests.dataset.key = key;
+    this.requests.replaceChildren(...lines.map(({ r, text }) => {
+      const closed = r.state === 'done' || r.state === 'cancelled';
+      const open = this.button(tr('Abrir'), () => {
+        if (closed) this.seedTask(r.id, { id: r.id, ref: r.ref, title: r.title }, r.state === 'done' ? tr('concluída') : tr('cancelada'));
+        else this.seedTask(r.id, { id: r.id, ref: r.ref, title: r.title });
+        this.pick(r.id);
+        this.focusInput();
+      });
+      open.classList.add('cv-chat__request-open');
+      open.setAttribute('aria-label', tr('Abrir o pedido {0} nesta janela: {1}', [r.ref, r.title]));
+      open.title = tr('Abrir o pedido {0} nesta janela: {1}', [r.ref, r.title]);
+      const active = r.state === 'step' || r.state === 'self';
+      return h('p', { class: `cv-chat__request is-${r.state}`, attrs: { title: `${r.ref} · ${r.title}` } },
+        ...(active ? [dots()] : []), h('span', { class: 'cv-chat__request-text', text }), open);
+    }));
+  }
+
   private renderTaskHead(task: ClipvilleTask | undefined): void {
     const key = task ? JSON.stringify([task.ref, task.parentRef, task.title, task.statusLabel, task.url]) : '';
     if (this.taskHead.dataset.key === key) return;
@@ -620,7 +703,7 @@ export class ClipvilleChatWindow {
     if (key === this.filesKey) return;
     this.filesKey = key;
     this.fileList.replaceChildren(...draft.files.map((f) => {
-      const remove = iconButton(ICONS.close, tr('Tirar {0}', [f.name]), () => this.removeFile(f.key), 'cv-chat__file-remove');
+      const remove = iconButton(ICONS.close, tr('Remover {0}', [f.name]), () => this.removeFile(f.key), 'cv-chat__file-remove');
       remove.disabled = draft.busy;
       return h('li', { class: 'cv-chat__file', title: f.name },
         h('span', { class: 'cv-chat__file-name', text: f.name }), h('span', { class: 'cv-chat__file-size', text: sizeLabel(f.size) }), remove);

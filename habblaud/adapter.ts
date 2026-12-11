@@ -40,13 +40,14 @@ import type {
   RoomInfo,
   TaskItem,
 } from '../../../shared/types';
-import type { ClipvilleAgentExtra, ClipvilleCard, ClipvilleQuestion, ClipvilleTokens } from '../../../shared/clipville-types';
+import type { ClipvilleAgentExtra, ClipvilleCard, ClipvilleQuestion, ClipvilleRequest, ClipvilleTokens } from '../../../shared/clipville-types';
 import { hash32 } from '../../../shared/hash';
 import { addDays, canonicalTimeZone, dayKeyOf, dayRange, isValidTimeZone, parseDayKey, RETENTION_DAYS, systemTimeZone } from '../../../shared/daystats';
 import { buildDay, buildTimeline, listDays, type HAgent, type HistoryInput, type HRun, type HTask, type HWait } from './history';
 import { tr } from '../../../shared/i18n';
 import { CHAT_LIMIT, CHAT_TEXT_MAX, FILE_BYTES_MAX, FILES_MAX, fileType, taskTitle, withFileLinks, type ChatMessage, type OutgoingFile } from './chat-model';
 import { cleanConfig, cleanText, DEFAULT_CONFIG, DEFAULT_FALLBACK, LIMITS, sameName, type OfficeConfig } from './office-format.js';
+import { FORM_LIMITS, siteHosts, type OfficeForm } from './form-format.js';
 import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, readCharacters, type StoredCharacter } from './character-format.js';
 import { codexReading, lastUsage, meterReadings, meterStatuses, type MeterStatus, type UsageReading } from './usage-log';
 import { formatClock, formatDateTime } from '../ui/format';
@@ -93,7 +94,7 @@ const STATS_AGAIN_MS = 30_000;
 const RUNS_MAX = 1000;
 const FEED_FIRST = 40;
 const RECENT_MAX = 30;
-const VERSION = 'Clipville 0.10.0';
+const VERSION = 'Clipville 0.12.1';
 /** Tamanho máximo de uma resposta escrita e de uma nota (o Paperclip aceita mais; aqui é contra colar algo por engano). */
 const ANSWER_MAX = 20_000;
 const NOTE_MAX = 4_000;
@@ -120,7 +121,11 @@ interface PcAgent {
   reportsTo: string | null;
   adapterType: string;
   adapterConfig?: { model?: string } | null;
-  runtimeConfig?: { aiConnection?: { method?: string; provider?: string; connectionId?: string } | null } | null;
+  /**
+   * A conta de IA do agente. `mode` "responsible_user" (desde a 0.12.0 na tela): sem conexão fixa, cada rodada usa a conta
+   * padrão da pessoa responsável por ela (quem pediu a tarefa).
+   */
+  runtimeConfig?: { aiConnection?: { mode?: string; method?: string; provider?: string; connectionId?: string } | null } | null;
   /** O nome do agente do jeito que o Paperclip usa nos endereços (ex.: "merov-ngio"). */
   urlKey?: string | null;
   errorReason?: string | null;
@@ -147,6 +152,10 @@ interface PcRun {
   error?: string | null;
   /** O tamanho do registro da rodada, em bytes (só depois que ela termina; 0.9.0, para ler o fim do registro). */
   logBytes?: string | number | null;
+  /** 0.12.0: a pessoa responsável pela rodada (quem pediu a tarefa); com ela se sabe a conta do agente "de quem pede". */
+  responsibleUserId?: string | null;
+  /** Só na leitura de uma rodada: a conta de IA que ela usou (`aiConnection`, gravada pelo Paperclip na partida). */
+  contextSnapshot?: { aiConnection?: { connectionId?: unknown; accountName?: unknown; provider?: unknown; method?: unknown } | null } | null;
 }
 
 interface PcIssue {
@@ -175,6 +184,11 @@ interface PcIssue {
   myLastTouchAt?: string | null;
   /** O comentário mais recente de outra pessoa ou de um agente. */
   lastExternalCommentAt?: string | null;
+  /**
+   * 0.12.0: a pessoa responsável pela tarefa (quem pediu). O Paperclip passa a mesma pessoa às etapas que os agentes
+   * criam. É por ela que o "precisa de você" se separa por pessoa.
+   */
+  responsibleUserId?: string | null;
 }
 
 interface PcChat extends PcIssue {
@@ -294,13 +308,41 @@ type ClipvilleConfig = OfficeConfig;
 /** O login da pessoa venceu (o da portaria ou o do Paperclip): só recarregar a página resolve. */
 class LoginExpired extends Error {}
 
+/**
+ * 0.12.0: o Paperclip não respondeu dentro do limite. Antes não havia limite: em 10/12/2026 uma resposta que nunca chegou
+ * deixou o "Aprovar" apertado e o mapa parado até recarregar a página (as leituras andam uma de cada vez, e a seguinte
+ * esperava para sempre a que travou).
+ */
+class Slow extends Error {}
+
+/** Quanto tempo uma leitura, uma escrita e o envio de um arquivo esperam o Paperclip, contando a resposta inteira. */
+const READ_TIMEOUT_MS = 25_000;
+const WRITE_TIMEOUT_MS = 45_000;
+const UPLOAD_TIMEOUT_MS = 5 * 60_000;
+
+/** Roda um pedido ao Paperclip com limite de tempo (até o fim da leitura da resposta); estourado, vira `Slow`. */
+async function timed<T>(path: string, ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await run(ctl.signal);
+  } catch (err) {
+    if (ctl.signal.aborted) throw new Slow(`o Paperclip não respondeu em ${Math.round(ms / 1000)} s (${path.split('?')[0]})`);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function pc<T>(path: string): Promise<T> {
   // redirect "manual": login vencido na portaria responde com um redirecionamento para outro endereço, e é assim que
   // dá para separar esse caso de uma queda de conexão.
-  const res = await realFetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'manual', headers: { Accept: 'application/json' } });
-  if (res.type === 'opaqueredirect' || res.status === 401) throw new LoginExpired('login vencido');
-  if (!res.ok) throw new WriteError(res.status, `Paperclip respondeu ${res.status} em ${path.split('?')[0]}`);
-  return (await res.json()) as T;
+  return timed(path, READ_TIMEOUT_MS, async (signal) => {
+    const res = await realFetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'manual', headers: { Accept: 'application/json' }, signal });
+    if (res.type === 'opaqueredirect' || res.status === 401) throw new LoginExpired('login vencido');
+    if (!res.ok) throw new WriteError(res.status, `Paperclip respondeu ${res.status} em ${path.split('?')[0]}`);
+    return (await res.json()) as T;
+  });
 }
 
 /** Leitura que pode faltar (sem permissão, endpoint ausente): devolve null. Login vencido continua subindo. */
@@ -733,6 +775,7 @@ async function refresh(): Promise<void> {
           }
         }),
     );
+    await trackRequests(now);
     lastFullAt = now;
   }
   if (!loadedOnce || liveChanged || now - statsAt > STATS_EVERY_MS || (statsAgainAt && now > statsAgainAt)) {
@@ -818,6 +861,8 @@ async function refreshStats(now: number): Promise<void> {
     runList = allRuns;
   }
   if (conns && Array.isArray(conns.connections)) connections = conns.connections;
+  // 0.12.0: a conta de cada pessoa nos agentes "de quem pede", antes do uso do plano (que precisa dela).
+  if (Array.isArray(allRuns)) await learnPersonConns(allRuns, now);
   // O uso do plano depende das conexões (qual conta é de assinatura): depois delas.
   if (Array.isArray(allRuns)) await refreshUsage(allRuns);
   await refreshCodexUsage(now);
@@ -884,46 +929,84 @@ const RUN_USAGE_MAX = 100;
 const runInProgress = (r: PcRun): boolean => r.status === 'running' || r.status === 'queued';
 
 /**
- * A conta de assinatura do Claude do agente (o mesmo id que `accountOf` dá ao selo), ou null: a de chave de API não tem
- * janela de 5 horas nem semanal, e a do Codex fica para depois.
+ * A conta de assinatura do Claude do agente agora (o mesmo id que `accountOf` dá ao selo), ou null: a de chave de API não
+ * tem janela de 5 horas nem semanal, e a do Codex tem o leitor de uso do Paperclip (codexAccountOf).
  */
 function usageAccountOf(a: PcAgent): string | null {
-  if (providerOf(a) !== 'claude') return null;
-  const link = a.runtimeConfig?.aiConnection;
-  const conn = link?.connectionId ? connections.find((c) => c.id === link.connectionId) : undefined;
-  if (conn) return conn.method === 'subscription' ? `cv:${conn.id}` : null;
-  if (link?.method !== 'subscription') return null;
-  // 0.9.2: o mesmo código que o selo usa quando a conexão é de outra pessoa (accountOf).
-  const linked = linkedConnectionId(a);
-  return linked ? `cv:${linked}` : 'cv:claude:subscription';
+  return usageAccountOfRun(a, currentRunOf(a));
 }
 
 /**
- * 0.10.0: a conta de assinatura do Codex do agente, se quem abre a tela pode ver a conexão (o leitor de uso do Paperclip
- * só responde a quem a conexão inclui), ou null.
+ * A conta de assinatura do Claude que uma rodada usou (0.12.0): a fixa do agente ou, no agente "de quem pede", a da pessoa
+ * responsável pela rodada (null enquanto a ponte não aprendeu qual é). Duas conexões marcadas como a mesma assinatura
+ * dão o mesmo id.
  */
-function codexAccountOf(a: PcAgent): string | null {
+function usageAccountOfRun(a: PcAgent, r: PcRun | undefined, raw = false): string | null {
+  if (providerOf(a) !== 'claude') return null;
+  // `raw`: o código da própria conexão, sem juntar as marcadas como a mesma assinatura (os números lidos nas rodadas
+  // ficam guardados assim, e a tela junta na hora; mudar a configuração vale já na próxima tela).
+  const canon = raw ? (id: string): string => id : canonicalConn;
+  const link = a.runtimeConfig?.aiConnection;
+  if (perPerson(a)) {
+    const learned = personConnOf(a, r);
+    if (!learned) return null;
+    const method = connections.find((c) => c.id === learned.connId)?.method ?? (learned.method || link?.method);
+    return method === 'subscription' ? `cv:${canon(learned.connId)}` : null;
+  }
+  const conn = link?.connectionId ? connections.find((c) => c.id === link.connectionId) : undefined;
+  if (conn) return conn.method === 'subscription' ? `cv:${canon(conn.id)}` : null;
+  if (link?.method !== 'subscription') return null;
+  // 0.9.2: o mesmo código que o selo usa quando a conexão é de outra pessoa (accountOf).
+  const linked = linkedConnectionId(a);
+  return linked ? `cv:${canon(linked)}` : 'cv:claude:subscription';
+}
+
+/** 0.12.0: o número mais novo lido nas rodadas para uma conta do retrato, juntando as conexões da mesma assinatura. */
+function runUsageOf(accountId: string): UsageFound | undefined {
+  let best: UsageFound | undefined;
+  for (const [key, found] of usageByAccount) {
+    const conn = key.startsWith('cv:') ? key.slice(3) : '';
+    const canonical = UUID_RE.test(conn) ? `cv:${canonicalConn(conn)}` : key;
+    if (canonical === accountId && (!best || found.fetchedAt > best.fetchedAt)) best = found;
+  }
+  return best;
+}
+
+/**
+ * 0.10.0: a conexão de assinatura do Codex do agente agora, se quem abre a tela pode ver a conexão (o leitor de uso do
+ * Paperclip só responde a quem a conexão inclui), ou null. Desde a 0.12.0, no agente "de quem pede", a da pessoa
+ * responsável pela rodada.
+ */
+function codexConnOf(a: PcAgent): string | null {
   if (providerOf(a) !== 'codex') return null;
-  const id = a.runtimeConfig?.aiConnection?.connectionId;
+  const id = perPerson(a) ? personConnOf(a, currentRunOf(a))?.connId : a.runtimeConfig?.aiConnection?.connectionId;
   const conn = id ? connections.find((c) => c.id === id) : undefined;
-  return conn && conn.method === 'subscription' ? `cv:${conn.id}` : null;
+  return conn && conn.method === 'subscription' ? conn.id : null;
+}
+
+/** O id da conta do Codex no retrato (o mesmo do selo), ou null. */
+function codexAccountOf(a: PcAgent): string | null {
+  const id = codexConnOf(a);
+  return id ? `cv:${canonicalConn(id)}` : null;
 }
 
 /** 0.10.0: relê o uso das contas do Codex no leitor de uso do Paperclip, no máximo de 5 em 5 minutos. */
 async function refreshCodexUsage(now: number): Promise<void> {
   if (now - codexUsageAt < CODEX_USAGE_EVERY_MS) return;
-  const ids = new Set<string>();
+  // A conexão que se pergunta ao Paperclip e o id da conta no retrato (o mesmo para duas conexões da mesma assinatura).
+  const ids = new Map<string, string>();
   for (const a of agents) {
-    const acc = a.status === 'terminated' ? null : codexAccountOf(a);
-    if (acc) ids.add(acc.slice(3));
+    const id = a.status === 'terminated' ? null : codexConnOf(a);
+    if (id) ids.set(id, `cv:${canonicalConn(id)}`);
   }
   if (!ids.size) return;
   codexUsageAt = now;
   await Promise.all(
-    [...ids].map(async (id) => {
+    [...ids].map(async ([id, key]) => {
       try {
         const reading = codexReading(await pc<unknown>(`${base()}/ai-connections/${encodeURIComponent(id)}/usage`), Date.now());
-        if (reading) codexUsage.set(`cv:${id}`, reading);
+        const prev = codexUsage.get(key);
+        if (reading && (!prev || reading.fetchedAt >= prev.fetchedAt)) codexUsage.set(key, reading);
       } catch (err) {
         if (err instanceof LoginExpired) throw err;
         // Sem permissão ou o Paperclip não respondeu: fica o número anterior (ou nenhum), que envelhece no cartão.
@@ -936,6 +1019,134 @@ async function refreshCodexUsage(now: number): Promise<void> {
 function linkedConnectionId(a: PcAgent): string | null {
   const id = a.runtimeConfig?.aiConnection?.connectionId;
   return typeof id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(id) ? id : null;
+}
+
+// ------------------------------------------------------------------ a conta de quem pede (0.12.0)
+// O agente em "conta de quem pede" (runtimeConfig.aiConnection.mode = "responsible_user") não tem conexão fixa: cada
+// rodada usa a conta padrão da pessoa responsável por ela (quem pediu a tarefa). A lista de rodadas diz a pessoa, mas não
+// a conta; a leitura de uma rodada diz as duas (contextSnapshot.aiConnection, que o Paperclip grava na partida). Essa
+// leitura pesa de 50 a 220 KB, então a ponte guarda "pessoa + motor + tipo de conta -> conexão" e relê uma rodada por par
+// no máximo de 30 em 30 minutos (a conta padrão de uma pessoa quase nunca muda). Antes da 0.12.0 esses agentes ganhavam
+// um selo genérico, "Assinatura Claude", e um cartão de uso que misturava as contas de todo mundo.
+
+interface PersonConn {
+  connId: string;
+  /** O nome da conta que o Paperclip gravou na rodada ("My Claude subscription"). */
+  name: string;
+  method: string;
+  runId: string;
+  at: number;
+}
+
+const personConns = new Map<string, PersonConn>();
+const PERSON_CONN_TTL_MS = 30 * 60_000;
+/** Quantas rodadas a ponte lê numa leitura de números, no máximo. */
+const PERSON_READS_AT_ONCE = 4;
+/** Rodadas terminadas que não dizem a conta (de antes de o Paperclip gravá-la): não são lidas de novo. */
+const personConnMiss = new Set<string>();
+
+const perPerson = (a: PcAgent): boolean => a.runtimeConfig?.aiConnection?.mode === 'responsible_user' && !linkedConnectionId(a);
+const personKey = (userId: string, a: PcAgent): string => `${userId}|${providerOf(a)}|${a.runtimeConfig?.aiConnection?.method ?? ''}`;
+
+/** A pessoa responsável por uma rodada (a lista das em andamento pode vir sem ela: vale a da lista de rodadas). */
+function responsibleOf(r: PcRun | undefined): string {
+  if (!r) return '';
+  const id = r.responsibleUserId ?? runList?.find((x) => x.id === r.id)?.responsibleUserId;
+  return typeof id === 'string' ? id : '';
+}
+
+/** A conexão que a rodada usou, se o par "pessoa + motor + tipo de conta" já é conhecido. */
+function personConnOf(a: PcAgent, r: PcRun | undefined): PersonConn | null {
+  const user = responsibleOf(r);
+  return user ? personConns.get(personKey(user, a)) ?? null : null;
+}
+
+/** A rodada que diz a conta do agente agora: a em andamento, a da fila ou a mais recente. */
+function currentRunOf(a: PcAgent): PcRun | undefined {
+  return runs.find((r) => r.agentId === a.id && r.status === 'running') ?? runs.find((r) => r.agentId === a.id && r.status === 'queued') ?? runStats.get(a.id)?.last;
+}
+
+/** Aprende a conexão dos pares novos (ou velhos) lendo uma rodada de cada. A rodada da fila ainda não diz a conta. */
+async function learnPersonConns(allRuns: readonly PcRun[], now: number): Promise<void> {
+  const who = new Map(agents.filter(perPerson).map((a) => [a.id, a]));
+  if (!who.size) return;
+  const start = (r: PcRun): number => ms(r.startedAt ?? r.createdAt, 0);
+  const newest = new Map<string, PcRun>();
+  for (const r of [...runs, ...allRuns]) {
+    const a = who.get(r.agentId);
+    const user = responsibleOf(r);
+    if (!a || !user || !r.startedAt || r.status === 'queued' || personConnMiss.has(r.id)) continue;
+    const key = personKey(user, a);
+    const cur = newest.get(key);
+    if (!cur || start(r) > start(cur)) newest.set(key, r);
+  }
+  const todo = [...newest]
+    .filter(([key, r]) => {
+      const known = personConns.get(key);
+      return !known || (known.runId !== r.id && now - known.at > PERSON_CONN_TTL_MS);
+    })
+    .slice(0, PERSON_READS_AT_ONCE);
+  await Promise.all(
+    todo.map(async ([key, r]) => {
+      const one = await soft(pc<PcRun>(`/api/heartbeat-runs/${encodeURIComponent(r.id)}`));
+      if (!one) return;
+      const c = one.contextSnapshot?.aiConnection;
+      const connId = typeof c?.connectionId === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(c.connectionId) ? c.connectionId : '';
+      if (!connId) {
+        if (!runInProgress(one)) personConnMiss.add(r.id);
+        while (personConnMiss.size > 500) personConnMiss.delete(personConnMiss.values().next().value!);
+        return;
+      }
+      personConns.set(key, {
+        connId,
+        name: typeof c?.accountName === 'string' ? cleanText(c.accountName).slice(0, 80) : '',
+        method: typeof c?.method === 'string' ? c.method : '',
+        runId: r.id,
+        at: now,
+      });
+    }),
+  );
+}
+
+/** O nome de uma pessoa no Clipville: o da aba "Pessoas", ou o primeiro nome da conta dela no Paperclip. */
+function personName(userId: string): string {
+  if (!userId) return '';
+  const given = (config.people ?? []).find((p) => p.match === userId)?.name;
+  return given || firstName(directory.get(userId)?.name || (userId === me ? cleanText(myName) : '')) || '';
+}
+
+// ------------------------------------------------------------------ a mesma assinatura em duas conexões (0.12.0)
+// A mesma assinatura pode estar conectada duas vezes no Paperclip (por exemplo, como conta pessoal, usada pelo
+// coordenador e pelo medidor, e de novo como conta da empresa). A conta da configuração pode dizer `sameAs` (o código da
+// outra conexão): as duas viram um selo e um cartão só, com o número mais novo das duas. Um nível só.
+
+type AccountCfg = NonNullable<OfficeConfig['accounts']>[number];
+
+/** A entrada da configuração de uma conexão (pelo código; num arquivo escrito à mão, também pelo nome). */
+function accountCfg(connId: string): AccountCfg | undefined {
+  const conn = connections.find((c) => c.id === connId);
+  return (config.accounts ?? []).find((c) => c.match === connId || (!!conn && norm(c.match) === norm(conn.name)));
+}
+
+/** A conexão que dá o nome e o cartão: a do `sameAs` da configuração, ou ela mesma. */
+function canonicalConn(connId: string): string {
+  const to = accountCfg(connId)?.sameAs;
+  return to && to !== connId ? to : connId;
+}
+
+/** O número mais novo do medidor entre as conexões de uma conta. */
+function meterOf(accountId: string): UsageReading | undefined {
+  let best: UsageReading | undefined;
+  for (const [key, r] of meterByAccount) {
+    if (`cv:${canonicalConn(key.slice(3))}` === accountId && (!best || r.fetchedAt > best.fetchedAt)) best = r;
+  }
+  return best;
+}
+
+/** O estado do medidor de uma conta: o da conexão dela ou o de uma conexão marcada como a mesma assinatura. */
+function meterStatusOf(accountId: string): MeterStatus | undefined {
+  for (const [connId, st] of meterStatusByConn) if (`cv:${canonicalConn(connId)}` === accountId) return st;
+  return undefined;
 }
 
 /** Um trecho do registro, por GET. */
@@ -969,19 +1180,23 @@ async function readRunUsage(r: PcRun): Promise<UsageReading | null | 'error'> {
 }
 
 async function refreshUsage(allRuns: readonly PcRun[]): Promise<void> {
-  const byAccount = new Map<string, Set<string>>();
-  for (const a of agents) {
-    const id = usageAccountOf(a);
+  // 0.12.0: a conta de cada rodada, e não a de cada agente: no agente "de quem pede", cada rodada pode ser de uma pessoa.
+  const byId = new Map(agents.map((a) => [a.id, a]));
+  const byAccount = new Map<string, PcRun[]>();
+  for (const r of allRuns) {
+    // A fila (rodada que ainda não começou) não tem registro.
+    if (r.status === 'queued' || !r.startedAt) continue;
+    const a = byId.get(r.agentId);
+    const id = a ? usageAccountOfRun(a, r, true) : null;
     if (!id) continue;
-    const set = byAccount.get(id) ?? new Set<string>();
-    set.add(a.id);
-    byAccount.set(id, set);
+    const list = byAccount.get(id) ?? [];
+    list.push(r);
+    byAccount.set(id, list);
   }
   const start = (r: PcRun): number => ms(r.startedAt ?? r.createdAt, 0);
   await Promise.all(
-    [...byAccount].map(async ([accountId, ids]) => {
-      // A fila (rodada que ainda não começou) não tem registro.
-      const list = allRuns.filter((r) => ids.has(r.agentId) && r.status !== 'queued' && !!r.startedAt).sort((x, y) => start(y) - start(x));
+    [...byAccount].map(async ([accountId, list]) => {
+      list.sort((x, y) => start(y) - start(x));
       const newest = list[0];
       if (!newest) return;
       const key = `${newest.id}:${newest.status}`;
@@ -1043,6 +1258,106 @@ function codexNote(found: UsageReading | undefined, now: number): string {
     ? tr('Lido no leitor de uso do Paperclip, às {0}.', [formatClock(found.fetchedAt, false)])
     : tr('Lido no leitor de uso do Paperclip, em {0}.', [formatDateTime(found.fetchedAt)]);
   return `${when} ${tr('O número é da conta inteira: inclui o que ela usou fora do escritório.')}`;
+}
+
+// ------------------------------------------------------------------ os seus pedidos e como andam (0.12.0)
+// Desde a 0.12.0 (10/12/2026): na janela de conversa do coordenador, uma linha dizendo quem trabalha no pedido agora
+// ("Bilbo está trabalhando na STA-110, uma etapa do seu pedido STA-104"). Um pedido é uma tarefa principal (sem
+// tarefa-mãe) em que quem abriu a tela é a pessoa responsável; as etapas são as tarefas abertas abaixo dela.
+
+/** Os pedidos vistos abertos, para saber quando fecham. */
+const requestOpen = new Map<string, { agentId: string; ref: string; title: string }>();
+/** Os pedidos fechados há pouco: a janela diz "foi concluído" por uns minutos. */
+const requestClosed = new Map<string, { agentId: string; ref: string; title: string; state: 'done' | 'cancelled'; at: number }>();
+const REQUEST_CLOSED_MS = 15 * 60_000;
+/** No máximo tantos pedidos por agente (a janela mostra os 3 primeiros). */
+const REQUESTS_MAX = 5;
+
+function parentIdOf(i: PcIssue): string | null {
+  return issueInfo.get(i.id)?.parentId ?? i.parentId ?? null;
+}
+
+function isMyRequest(i: PcIssue): boolean {
+  if (!me || i.conversationAgentId || !i.assigneeAgentId || parentIdOf(i)) return false;
+  return (i.responsibleUserId ?? i.createdByUserId) === me;
+}
+
+/** Tarefa-mãe -> etapas abertas. */
+function childrenOfOpen(): Map<string, string[]> {
+  const kids = new Map<string, string[]>();
+  for (const i of openIssues) {
+    const parent = parentIdOf(i);
+    if (!parent) continue;
+    const list = kids.get(parent) ?? [];
+    list.push(i.id);
+    kids.set(parent, list);
+  }
+  return kids;
+}
+
+/** O pedido e as etapas abertas dele (até 3 níveis abaixo). */
+function familyOf(id: string, kids: Map<string, string[]>): Set<string> {
+  const out = new Set([id]);
+  let level = [id];
+  for (let depth = 0; depth < 3 && level.length; depth++) {
+    level = level.flatMap((x) => kids.get(x) ?? []).filter((x) => !out.has(x));
+    for (const x of level) out.add(x);
+  }
+  return out;
+}
+
+/** Depois de cada leitura completa: guarda os pedidos abertos e lê uma vez os que sumiram da lista (concluídos ou cancelados). */
+async function trackRequests(now: number): Promise<void> {
+  const open = new Set<string>();
+  for (const i of openIssues) {
+    if (!isMyRequest(i)) continue;
+    open.add(i.id);
+    requestOpen.set(i.id, { agentId: i.assigneeAgentId!, ref: i.identifier, title: i.title });
+    requestClosed.delete(i.id);
+  }
+  const gone = [...requestOpen.keys()].filter((id) => !open.has(id)).slice(0, 10);
+  await Promise.all(gone.map(async (id) => {
+    const seen = requestOpen.get(id)!;
+    requestOpen.delete(id);
+    const i = await soft(pc<PcIssue>(`/api/issues/${encodeURIComponent(id)}`));
+    if (i?.status === 'done' || i?.status === 'cancelled') {
+      requestClosed.set(id, { ...seen, title: i.title || seen.title, state: i.status, at: ms(i.completedAt ?? i.cancelledAt ?? i.updatedAt, now) });
+    }
+  }));
+  for (const [id, c] of requestClosed) if (now - c.at > REQUEST_CLOSED_MS) requestClosed.delete(id);
+}
+
+const REQUEST_ORDER: Record<ClipvilleRequest['state'], number> = { waiting: 0, step: 1, self: 2, queued: 3, done: 4, cancelled: 5, open: 6 };
+
+/** Os pedidos de quem abriu a tela que estão com este agente, e como cada um anda agora. */
+function requestsOf(agentId: string, kids: Map<string, string[]>, now: number): ClipvilleRequest[] {
+  const out: ClipvilleRequest[] = [];
+  const nameOf = (id: string): string => agents.find((x) => x.id === id)?.name ?? '';
+  for (const p of openIssues) {
+    if (p.assigneeAgentId !== agentId || !isMyRequest(p)) continue;
+    const family = familyOf(p.id, kids);
+    const item: ClipvilleRequest = { id: p.id, ref: p.identifier, title: p.title, state: 'open', at: ms(p.updatedAt, now) };
+    const card = interactions.find((it) => family.has(it.issueId) && it.createdByAgentId)
+      ?? approvals.find((ap) => ap.requestedByAgentId && (approvalIssues.get(ap.id) ?? []).some((i) => family.has(i.id)));
+    const running = runs.filter((r) => r.status === 'running' && r.issueId && family.has(r.issueId)).sort((x, y) => ms(y.startedAt ?? y.createdAt) - ms(x.startedAt ?? x.createdAt))[0];
+    const queued = runs.find((r) => r.status === 'queued' && r.issueId && family.has(r.issueId));
+    if (card) {
+      const by = 'requestedByAgentId' in card ? card.requestedByAgentId : card.createdByAgentId;
+      const issueId = 'issueId' in card ? card.issueId : '';
+      Object.assign(item, { state: 'waiting', who: nameOf(by ?? ''), ...(issueId && issueId !== p.id ? { stepRef: refOf(issueId) } : {}), at: ms(card.createdAt, now) });
+    } else if (running) {
+      const step = running.issueId !== p.id;
+      Object.assign(item, { state: step ? 'step' : 'self', who: nameOf(running.agentId), ...(step ? { stepRef: refOf(running.issueId) } : {}), at: ms(running.startedAt ?? running.createdAt, now) });
+    } else if (queued) {
+      const step = queued.issueId !== p.id;
+      Object.assign(item, { state: 'queued', who: nameOf(queued.agentId), ...(step ? { stepRef: refOf(queued.issueId) } : {}), at: ms(queued.createdAt, now) });
+    }
+    out.push(item);
+  }
+  for (const [id, c] of requestClosed) {
+    if (c.agentId === agentId && now - c.at <= REQUEST_CLOSED_MS) out.push({ id, ref: c.ref, title: c.title, state: c.state, at: c.at });
+  }
+  return out.sort((x, y) => REQUEST_ORDER[x.state] - REQUEST_ORDER[y.state] || (y.at ?? 0) - (x.at ?? 0)).slice(0, REQUESTS_MAX);
 }
 
 // ------------------------------------------------------------------ tradução para o Habblaud
@@ -1296,27 +1611,68 @@ const ACCOUNT_COLORS = ['#f08a3c', '#a77bf3', '#4fd18b', '#7cc8ff', '#ff8fb1', '
 function accountOf(a: PcAgent): Omit<AccountInfo, 'sessions'> {
   const provider = providerOf(a);
   const link = a.runtimeConfig?.aiConnection;
-  const conn = link?.connectionId ? connections.find((c) => c.id === link.connectionId) : undefined;
-  const base = { ...(provider === 'codex' ? { provider } : {}), configDir: '', usageStatus: 'disabled' as const };
-  if (!conn) {
-    // O Paperclip não disse a conexão (ou quem abriu a tela não tem permissão de ver as conexões): nome genérico.
-    const method = link?.method;
-    const name = method === 'subscription' ? tr('Assinatura {0}', [provider === 'codex' ? 'ChatGPT' : 'Claude']) : method === 'api_key' ? apiName(provider) : provider === 'codex' ? 'Codex' : 'Claude';
-    const linked = linkedConnectionId(a);
-    if (linked) {
-      // 0.9.2: a conta pessoal de outra pessoa não vem na lista de conexões de quem abre a tela (no Paperclip, só o dono
-      // a vê), mas o agente diz o código dela. Com o código, a conta é a mesma das outras telas: o nome da configuração e
-      // os números do medidor casam.
-      const cfg = (config.accounts ?? []).find((c) => c.match === linked);
-      const note = method === 'subscription' ? tr('assinatura') : method === 'api_key' ? tr('chave de API') : '';
-      return { ...base, id: `cv:${linked}`, short: cfg?.short ?? (provider === 'codex' ? 'X' : 'C'), name: cfg?.name ?? name, ...(note ? { email: note } : {}), color: cfg?.color ?? '#8b98b3' };
-    }
-    return { ...base, id: `cv:${provider}:${method ?? 'padrao'}`, short: provider === 'codex' ? 'X' : 'C', name, color: '#8b98b3' };
+  if (perPerson(a)) {
+    // 0.12.0: o agente "de quem pede" mostra a conta da pessoa da rodada em andamento (ou da mais recente). Antes de a
+    // ponte saber qual é, um selo cinza que diz isso.
+    const run = currentRunOf(a);
+    const learned = personConnOf(a, run);
+    if (learned) return connAccount(learned.connId, provider, { method: learned.method || link?.method, name: learned.name, owner: personName(responsibleOf(run)) });
+    return {
+      ...(provider === 'codex' ? { provider } : {}),
+      configDir: '',
+      usageStatus: 'disabled' as const,
+      id: `cv:${provider}:quem-pede`,
+      short: '?',
+      name: tr('Conta de quem pede'),
+      email: tr('cada rodada usa a conta de quem pediu a tarefa'),
+      color: '#8b98b3',
+    };
   }
-  const cfg = (config.accounts ?? []).find((c) => c.match === conn.id || norm(c.match) === norm(conn.name));
-  const auto = autoAccount(conn, provider);
-  const note = conn.method === 'subscription' ? tr('assinatura') : tr('chave de API');
-  return { ...base, id: `cv:${conn.id}`, short: cfg?.short ?? auto.short, name: cfg?.name ?? auto.name, email: note, color: cfg?.color ?? auto.color };
+  const conn = link?.connectionId ? connections.find((c) => c.id === link.connectionId) : undefined;
+  if (conn) return connAccount(conn.id, provider, {});
+  // 0.9.2: a conta pessoal de outra pessoa não vem na lista de conexões de quem abre a tela (no Paperclip, só o dono a
+  // vê), mas o agente diz o código dela. Com o código, a conta é a mesma das outras telas: o nome da configuração e os
+  // números do medidor casam.
+  const linked = linkedConnectionId(a);
+  if (linked) return connAccount(linked, provider, { method: link?.method });
+  // O Paperclip não disse a conexão (ou quem abriu a tela não tem permissão de ver as conexões): nome genérico.
+  const method = link?.method;
+  const name = method === 'subscription' ? tr('Assinatura {0}', [provider === 'codex' ? 'ChatGPT' : 'Claude']) : method === 'api_key' ? apiName(provider) : provider === 'codex' ? 'Codex' : 'Claude';
+  return { ...(provider === 'codex' ? { provider } : {}), configDir: '', usageStatus: 'disabled' as const, id: `cv:${provider}:${method ?? 'padrao'}`, short: provider === 'codex' ? 'X' : 'C', name, color: '#8b98b3' };
+}
+
+/**
+ * O selo de uma conexão: o nome, a letra e a cor da configuração, ou os que a tela monta sozinha. Com `sameAs` na
+ * configuração (0.12.0), vale a outra conexão: o id, o nome, a letra e a cor dela.
+ */
+function connAccount(connId: string, provider: Provider, hint: { method?: string; name?: string; owner?: string }): Omit<AccountInfo, 'sessions'> {
+  const id = canonicalConn(connId);
+  const cfg = accountCfg(id);
+  // O nome automático vem da conexão que vale ou, se quem abre a tela não a vê, da que o agente usa.
+  const visible = connections.find((c) => c.id === id) ?? connections.find((c) => c.id === connId);
+  const method = visible?.method ?? hint.method;
+  const note = method === 'subscription' ? tr('assinatura') : method === 'api_key' ? tr('chave de API') : '';
+  const auto = visible ? autoAccount(visible, provider) : hiddenAccount(id, provider, method, hint);
+  return {
+    ...(provider === 'codex' ? { provider } : {}),
+    configDir: '',
+    usageStatus: 'disabled' as const,
+    id: `cv:${id}`,
+    short: cfg?.short ?? auto.short,
+    name: cfg?.name ?? auto.name,
+    ...(note ? { email: note } : {}),
+    color: cfg?.color ?? auto.color,
+  };
+}
+
+/** O nome, a letra e a cor de uma conexão que quem abre a tela não vê (a conta pessoal de outra pessoa). */
+function hiddenAccount(id: string, provider: Provider, method: string | undefined, hint: { name?: string; owner?: string }): { name: string; short: string; color: string } {
+  const plan = provider === 'codex' ? 'ChatGPT' : 'Claude';
+  const owner = (hint.owner ?? '').trim();
+  if (!owner) return { name: method === 'subscription' ? tr('Assinatura {0}', [plan]) : method === 'api_key' ? apiName(provider) : hint.name || plan, short: provider === 'codex' ? 'X' : 'C', color: '#8b98b3' };
+  const name = method === 'api_key' ? `${apiName(provider)} (${owner})` : tr('Assinatura {0} de {1}', [plan, owner]);
+  const short = (/[\p{L}\p{N}]/u.exec(owner)?.[0] ?? '?').toUpperCase();
+  return { name, short, color: ACCOUNT_COLORS[Math.abs(hash32(id)) % ACCOUNT_COLORS.length] };
 }
 
 /** O nome, a letra e a cor que a tela monta sozinha para uma conexão, quando a configuração não diz outros. */
@@ -1426,6 +1782,32 @@ function permissionOf(c: ClipvilleCard): PermissionRequestInfo {
   return { id: c.id, tool: `clipville:${c.kind}`, title: c.title, text: c.title, icon: c.kind === 'approval' ? '🗳️' : '✋', createdAt: c.createdAt, expiresAt: c.createdAt + MONTH_MS };
 }
 
+/**
+ * 0.12.0: de quem é o pedido de um cartão de tarefa ou de conversa. Conversa: da pessoa da conversa (aqui só se leem as de
+ * quem abriu a tela). Tarefa: da pessoa responsável por ela (quem pediu; as etapas que os agentes criam herdam a mesma
+ * pessoa). '' = não se sabe (tarefa sem pessoa responsável): o cartão aparece para todos, como até a 0.11.0.
+ */
+function ownerOfIssue(issueId: string): string {
+  if (issueInfo.get(issueId)?.kind === 'mine') return me;
+  return openIssues.find((i) => i.id === issueId)?.responsibleUserId ?? '';
+}
+
+/** 0.12.0: de quem é um pedido de aprovação: a pessoa responsável pela tarefa ligada a ele. */
+function ownerOfApproval(ap: PcApproval): string {
+  for (const i of approvalIssues.get(ap.id) ?? []) {
+    const who = i.responsibleUserId ?? openIssues.find((x) => x.id === i.id)?.responsibleUserId;
+    if (who) return who;
+  }
+  return '';
+}
+
+/** 0.12.0: o agente espera outra pessoa (o pedido mais antigo dela). */
+interface OtherWait {
+  at: number;
+  reason: string;
+  owner: string;
+}
+
 interface Pending {
   at: number;
   /** "responder uma pergunta na STA-14" (o que a tela diz enquanto o agente espera). */
@@ -1438,12 +1820,20 @@ interface Pending {
 }
 
 /**
- * O que cada agente espera da pessoa. Com vários pedidos, vale o mais antigo que dá para responder por aqui (ou, sem
- * nenhum assim, o mais antigo de todos); os outros contam como "na fila".
+ * O que cada agente espera de quem abriu a tela. Com vários pedidos, vale o mais antigo que dá para responder por aqui
+ * (ou, sem nenhum assim, o mais antigo de todos); os outros contam como "na fila".
+ *
+ * 0.12.0 ("o que é de cada um é de cada um", regra de produto de 07/12/2026): o cartão de um pedido de outra pessoa não
+ * entra aqui. Vai para `others` (o mais antigo por agente), e a tela só diz que o agente espera aquela pessoa.
  */
-function pendingByAgent(onlyChat = false): Map<string, Pending> {
+function pendingByAgent(onlyChat = false, others?: Map<string, OtherWait>): Map<string, Pending> {
   const all = new Map<string, Pending[]>();
-  const add = (agentId: string, p: Pending): void => {
+  const add = (agentId: string, p: Pending, owner = ''): void => {
+    if (owner && me && owner !== me) {
+      const prev = others?.get(agentId);
+      if (others && (!prev || p.at < prev.at)) others.set(agentId, { at: p.at, reason: p.reason, owner });
+      return;
+    }
     const list = all.get(agentId) ?? [];
     list.push(p);
     all.set(agentId, list);
@@ -1457,6 +1847,7 @@ function pendingByAgent(onlyChat = false): Map<string, Pending> {
     const title = (it.title ?? '').trim();
     const p = (it.payload ?? {}) as Record<string, unknown>;
     const base = { id: it.id, agentId: it.createdByAgentId, ...(ref ? { issueRef: ref } : {}), url, createdAt: at };
+    const owner = ownerOfIssue(it.issueId);
     // O motivo entra em frases como "Esperando você: responder uma pergunta na STA-3".
     const onRef = (pt: string, ptRef: string): string => (ref ? tr(ptRef, [ref]) : tr(pt));
     if (it.kind === 'ask_user_questions') {
@@ -1468,7 +1859,7 @@ function pendingByAgent(onlyChat = false): Map<string, Pending> {
         detail: title,
         reason: many ? onRef('responder perguntas', 'responder perguntas na {0}') : onRef('responder uma pergunta', 'responder uma pergunta na {0}'),
         ...(questions ? { card: { ...base, kind: 'question' as const, title: title || short(questions[0].prompt, 120), questions } } : {}),
-      });
+      }, owner);
     } else if (it.kind === 'request_confirmation') {
       const c = confirmOf(p);
       add(it.createdByAgentId, {
@@ -1477,9 +1868,9 @@ function pendingByAgent(onlyChat = false): Map<string, Pending> {
         detail: title || str(p.prompt),
         reason: onRef('confirmar um pedido', 'confirmar um pedido na {0}'),
         ...(c ? { card: { ...base, kind: 'confirm' as const, title: title || short(c.prompt ?? tr('Confirmação'), 120), ...c } } : {}),
-      });
+      }, owner);
     } else {
-      add(it.createdByAgentId, { at, url, detail: title, reason: onRef('ver um pedido', 'ver um pedido na {0}') });
+      add(it.createdByAgentId, { at, url, detail: title, reason: onRef('ver um pedido', 'ver um pedido na {0}') }, owner);
     }
   }
   for (const ap of onlyChat ? [] : approvals) {
@@ -1495,7 +1886,7 @@ function pendingByAgent(onlyChat = false): Map<string, Pending> {
       detail: title,
       reason: a?.publishes ? tr('aprovar uma publicação') : tr('aprovar um pedido'),
       ...(a ? { card: { id: ap.id, kind: 'approval' as const, agentId: ap.requestedByAgentId, ...(ref ? { issueRef: ref } : {}), url, createdAt: at, title: title || tr('Pedido de aprovação'), ...a } } : {}),
-    });
+    }, ownerOfApproval(ap));
   }
   const out = new Map<string, Pending>();
   for (const [agentId, list] of all) {
@@ -1518,8 +1909,10 @@ function build(now: number): Built {
   for (const r of runs) {
     if (r.status === 'running' || (r.status === 'queued' && !live.has(r.agentId))) live.set(r.agentId, r);
   }
-  const waits = pendingByAgent();
+  const otherWaits = new Map<string, OtherWait>();
+  const waits = pendingByAgent(false, otherWaits);
   const chatWaits = pendingByAgent(true);
+  const kids = childrenOfOpen();
   const orderIds = new Set(orderAgents().map((a) => a.id));
   const actsOf = new Map<string, Activity[]>();
   const push = (who: string | null, a: PcActivity): void => {
@@ -1565,6 +1958,7 @@ function build(now: number): Built {
 
     const run = live.get(a.id);
     const wait = waits.get(a.id);
+    const otherWait = wait ? undefined : otherWaits.get(a.id);
     const stat = runStats.get(a.id);
     const lastRun = stat?.last;
     const key = encodeURIComponent(a.urlKey || a.id);
@@ -1583,6 +1977,10 @@ function build(now: number): Built {
       extra.chatBlocked = tr(CHAT_PAUSED);
     }
     if (chatWait?.card) extra.chatQuestion = paused ? { ...chatWait.card, blocked: tr(PAUSED_BLOCK) } : chatWait.card;
+    const otherWho = otherWait ? personName(otherWait.owner) || tr('outra pessoa') : '';
+    if (otherWait) extra.waitingOther = { who: otherWho, reason: otherWait.reason, at: otherWait.at };
+    const requests = requestsOf(a.id, kids, now);
+    if (requests.length) extra.requests = requests;
     let status: AgentStatus = 'idle';
     let waitingFor: string | undefined;
     let current: Activity | undefined;
@@ -1611,6 +2009,11 @@ function build(now: number): Built {
       statusAt = wait.at;
       extra.waitUrl = wait.url;
       current = { id: `wait:${a.id}:${wait.at}`, kind: 'ask', icon: '✋', text: short(tr('Esperando você: {0}', [wait.reason])), ...(wait.detail ? { detail: short(wait.detail, 300) } : {}), at: wait.at };
+    } else if (otherWait && !paused) {
+      // 0.12.0: espera outra pessoa. Fica à toa no mapa, sem mão levantada e fora do "precisa de você" de quem abriu a
+      // tela; a linha de baixo da lista diz quem ele espera.
+      statusAt = otherWait.at;
+      current = { id: `wait-other:${a.id}:${otherWait.at}`, kind: 'communicate', icon: '⏳', text: short(tr('Esperando {0}: {1}', [otherWho, otherWait.reason])), at: otherWait.at };
     } else if (paused) {
       // Pausado continua no mapa, como quem está à toa, com o aviso "Pausado" (clipville.paused). Se saísse do mapa
       // (estado "offline" do Habblaud), o painel dele não abriria, e é lá que se lê por que não dá para conversar.
@@ -1729,12 +2132,12 @@ function build(now: number): Built {
     const acc = id ? accounts.get(id) : undefined;
     if (!id || !acc || acc.clipville) continue;
     // 0.9.1: vale o número mais novo, do medidor do escritório ou da rodada de um agente.
-    const fromRun = usageByAccount.get(id);
-    const fromMeter = meterByAccount.get(id);
+    const fromRun = runUsageOf(id);
+    const fromMeter = meterOf(id);
     const found = fromMeter && (!fromRun || fromMeter.fetchedAt >= fromRun.fetchedAt) ? fromMeter : fromRun;
     acc.clipville = found && found === fromMeter ? { note: meterNote(found, now), meter: true } : { note: usageNote(fromRun, now) };
     // 0.10.0: o medidor da extensão tentou e falhou depois do número mostrado: a dica diz por quê.
-    const st = meterStatusByConn.get(id.slice(3));
+    const st = meterStatusOf(id);
     if (st?.state === 'error' && (!found || (st.at ?? 0) > found.fetchedAt)) {
       acc.clipville.note = `${acc.clipville.note} ${tr('O medidor não conseguiu medir agora: {0}', [meterErrorText(st.code)])}`;
     }
@@ -2665,6 +3068,19 @@ export const clipvilleState = {
   },
   /** Endereço de uma página do Paperclip dentro da empresa. */
   page: (path: string): string => pcPage(path),
+  /**
+   * Os formulários de pedido (0.11.0) que abrem pelo painel deste agente: os da configuração que apontam para ele, só se
+   * ele recebe tarefa nova (o formulário vira uma tarefa para ele).
+   */
+  forms(agentId: string): OfficeForm[] {
+    const agent = orderAgents().find((a) => a.id === agentId);
+    if (!agent) return [];
+    return (config.forms ?? []).filter((f) => matchesAgent(agent, f.agent));
+  },
+  /** O nome do agente de uma chave da configuração (código ou nome), ou '' se ele não está no escritório. */
+  agentName(key: string): string {
+    return agents.find((a) => a.status !== 'terminated' && matchesAgent(a, key))?.name ?? '';
+  },
   orderTarget(): string | undefined {
     const list = orderAgents();
     const byUser = config.orders?.byUser ?? {};
@@ -2733,6 +3149,11 @@ export interface OfficeConnection {
   provider: Provider;
   agents: number;
   auto: { name: string; short: string; color: string };
+  /**
+   * 0.12.0: a conta padrão de uma pessoa, vista nas rodadas dos agentes "de quem pede" (`agents` conta esses agentes).
+   * Quem abre a tela pode não ver a conexão no Paperclip (a conta pessoal de outra pessoa).
+   */
+  perPerson?: boolean;
 }
 
 export interface OfficeView {
@@ -2772,6 +3193,29 @@ export function clipvilleOffice(): OfficeView {
     const id = a.runtimeConfig?.aiConnection?.connectionId;
     if (id && a.status !== 'terminated') counts.set(id, (counts.get(id) ?? 0) + 1);
   }
+  // 0.12.0: as contas padrão das pessoas, aprendidas nas rodadas dos agentes "de quem pede". Cada uma conta os agentes
+  // "de quem pede" do mesmo motor (todos podem rodar nela, conforme quem pede).
+  const learned = new Map<string, OfficeConnection>();
+  const live = agents.filter((a) => a.status !== 'terminated');
+  for (const [key, pcn] of personConns) {
+    const [user, provider] = key.split('|') as [string, Provider];
+    const users = live.filter((a) => perPerson(a) && providerOf(a) === provider).length;
+    if (!users) continue;
+    const seen = learned.get(pcn.connId);
+    if (seen) continue;
+    const visible = connections.find((c) => c.id === pcn.connId);
+    const owner = personName(user);
+    learned.set(pcn.connId, {
+      id: pcn.connId,
+      name: visible?.name ?? pcn.name ?? pcn.connId.slice(0, 8),
+      subscription: (visible?.method ?? pcn.method) === 'subscription',
+      owner: owner || (visible?.ownerName ?? '').trim(),
+      provider,
+      agents: users,
+      auto: visible ? autoAccount(visible, provider) : hiddenAccount(pcn.connId, provider, pcn.method, { name: pcn.name, owner }),
+      perPerson: true,
+    });
+  }
   // O nome automático depende do motor do agente que usa a conexão (o mesmo que o selo mostra).
   const providerOfConn = (c: PcConnection): Provider => {
     const user = agents.find((a) => a.status !== 'terminated' && a.runtimeConfig?.aiConnection?.connectionId === c.id);
@@ -2799,13 +3243,19 @@ export function clipvilleOffice(): OfficeView {
         createdAt: a.createdAt,
       }))
       .sort((x, y) => x.name.localeCompare(y.name, 'pt-BR')),
-    // As conexões que os agentes da empresa usam (as outras não aparecem em selo nenhum).
-    connections: connections
-      .filter((c) => counts.has(c.id))
-      .map((c) => {
-        const provider = providerOfConn(c);
-        return { id: c.id, name: c.name, subscription: c.method === 'subscription', owner: (c.ownerName ?? '').trim(), provider, agents: counts.get(c.id) ?? 0, auto: autoAccount(c, provider) };
-      }),
+    // As conexões que os agentes da empresa usam (as outras não aparecem em selo nenhum). Desde a 0.12.0, também as contas
+    // padrão das pessoas que os agentes "de quem pede" usaram; a que já está na lista ganha a contagem deles.
+    connections: [
+      ...connections
+        .filter((c) => counts.has(c.id))
+        .map((c): OfficeConnection => {
+          const provider = providerOfConn(c);
+          const per = learned.get(c.id);
+          learned.delete(c.id);
+          return { id: c.id, name: c.name, subscription: c.method === 'subscription', owner: (c.ownerName ?? '').trim(), provider, agents: (counts.get(c.id) ?? 0) + (per?.agents ?? 0), auto: autoAccount(c, provider) };
+        }),
+      ...learned.values(),
+    ],
     companyName: company?.name ?? '',
     companyPrefix: prefix(),
     characters: structuredClone(characters),
@@ -3135,27 +3585,34 @@ async function pcWrite(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?:
   // Durante a reprodução da linha do tempo nada escreve. A tela já desliga cada botão; esta é a segunda trava.
   if (replaying && !PLUGIN_READ.test(path)) throw new WriteError(409, tr(REPLAY_BLOCK));
   const form = body instanceof FormData;
-  const res = await realFetch(path, {
-    method,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    redirect: 'manual',
-    // Com FormData, o navegador põe o Content-Type (com a fronteira entre as partes).
-    headers: form || body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
-    ...(body === undefined ? {} : { body: form ? (body as FormData) : JSON.stringify(body) }),
-  });
-  if (res.type === 'opaqueredirect' || res.status === 401) throw new LoginExpired('login vencido');
-  if (!res.ok) {
-    let message = '';
-    try {
-      const j = (await res.json()) as { error?: unknown; message?: unknown } | null;
-      message = str(j?.error) || str(j?.message);
-    } catch {
-      // sem corpo legível
+  // 0.12.0: com limite de tempo. A resposta volta já lida (um corpo novo com o mesmo texto), para o limite valer até o
+  // fim dela e quem chama continuar usando res.json().
+  return timed(path, form ? UPLOAD_TIMEOUT_MS : WRITE_TIMEOUT_MS, async (signal) => {
+    const res = await realFetch(path, {
+      method,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'manual',
+      // Com FormData, o navegador põe o Content-Type (com a fronteira entre as partes).
+      headers: form || body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: form ? (body as FormData) : JSON.stringify(body) }),
+      signal,
+    });
+    if (res.type === 'opaqueredirect' || res.status === 401) throw new LoginExpired('login vencido');
+    if (!res.ok) {
+      let message = '';
+      try {
+        const j = (await res.json()) as { error?: unknown; message?: unknown } | null;
+        message = str(j?.error) || str(j?.message);
+      } catch {
+        // sem corpo legível
+      }
+      throw new WriteError(res.status, message);
     }
-    throw new WriteError(res.status, message);
-  }
-  return res;
+    const text = await res.text();
+    // 204 e parecidos não podem ter corpo.
+    return new Response([204, 205, 304].includes(res.status) ? null : text, { status: res.status, statusText: res.statusText, headers: res.headers });
+  });
 }
 
 /** Numa aprovação, a tarefa que recebe o comentário que acorda o agente: a ligada a ela que está aberta, de preferência a dele. */
@@ -3175,6 +3632,9 @@ function unsend(key: string, text: string): ClipvilleResult {
 function decideError(err: unknown, gone: boolean): string {
   if (gone) return tr('Este pedido já foi respondido (talvez pelo Paperclip). A tela se atualiza em instantes.');
   if (err instanceof LoginExpired) return tr('Seu login venceu: recarregue a página e responda de novo.');
+  // 0.12.0: a resposta pode ter chegado ao Paperclip sem a confirmação ter voltado. A tela relê na hora: se o cartão
+  // sumir, chegou; se ficar, responder de novo é seguro (o Paperclip recusa a segunda resposta ao mesmo pedido).
+  if (err instanceof Slow) return tr('O Paperclip não confirmou a resposta a tempo. A tela confere em instantes se ela chegou; se o cartão continuar aqui, responda de novo.');
   if (err instanceof WriteError) {
     if (err.status === 403) return tr('O Paperclip não deixou você responder este pedido. Responda pelo Paperclip.');
     if (err.status === 422) {
@@ -3282,8 +3742,8 @@ export async function clipvilleDecide(card: ClipvilleCard, d: ClipvilleDecision)
     };
   } catch (err) {
     const gone = err instanceof WriteError && (err.status === 404 || err.status === 409 || (err.status === 422 && /pending|no longer|already/i.test(err.message)));
-    if (gone) hub.kick();
-    else sent.delete(key);
+    if (gone || err instanceof Slow) hub.kick();
+    if (!gone) sent.delete(key);
     return { ok: false, text: decideError(err, gone), ...(gone ? { final: true } : {}) };
   }
 }
@@ -3571,6 +4031,43 @@ export async function clipvilleOrder(agentId: string, text: string, idempotencyK
   }
 }
 
+/** Resultado de liberar os sites de um formulário na lista de rede de um agente (0.11.0). */
+export type SitesResult =
+  | { ok: true; agentName: string; added: string[] }
+  | { ok: false; agentName: string; reason: 'notfound' | 'nolist' | 'full' | 'forbidden' | 'login' | 'error'; detail?: string };
+
+/**
+ * Põe na lista de rede de um agente (a lista de sites que a caixa de areia dele deixa abrir) os sites dos endereços do
+ * formulário, com o login de quem envia: o Paperclip só aceita de quem pode configurar o agente (dono ou administrador).
+ * Lê a lista do momento e grava só a chave `networkAllowlist` (o Paperclip junta com o resto da configuração do
+ * agente); nunca tira nada da lista e nunca liga a lista num agente que não usa. Agente sem lista (`networkScope`
+ * diferente de "allowlist") fica como está. Só nomes de site público, conferidos em form-format.js.
+ */
+export async function clipvilleFormSites(agentKey: string, urls: readonly string[]): Promise<SitesResult> {
+  const hosts = siteHosts(urls);
+  let agentName = '';
+  try {
+    const fresh = await pc<PcAgent[]>(`${base()}/agents`);
+    const agent = fresh.find((a) => a.status !== 'terminated' && matchesAgent(a, agentKey));
+    if (!agent) return { ok: false, agentName, reason: 'notfound' };
+    agentName = agent.name;
+    if (!hosts.length) return { ok: true, agentName, added: [] };
+    const cfg = (agent.adapterConfig ?? {}) as { networkScope?: unknown; networkAllowlist?: unknown };
+    if (cfg.networkScope !== 'allowlist' || !Array.isArray(cfg.networkAllowlist)) return { ok: false, agentName, reason: 'nolist' };
+    const now = cfg.networkAllowlist.filter((x): x is string => typeof x === 'string');
+    const known = new Set(now.map((x) => x.trim().toLowerCase()));
+    const added = hosts.filter((h) => !known.has(h));
+    if (!added.length) return { ok: true, agentName, added: [] };
+    if (now.length + added.length > FORM_LIMITS.networkList) return { ok: false, agentName, reason: 'full' };
+    await pcWrite('PATCH', `/api/agents/${encodeURIComponent(agent.id)}`, { adapterConfig: { networkAllowlist: [...now, ...added] } });
+    return { ok: true, agentName, added };
+  } catch (err) {
+    if (err instanceof LoginExpired) return { ok: false, agentName, reason: 'login' };
+    if (err instanceof WriteError && (err.status === 403 || err.status === 401)) return { ok: false, agentName, reason: 'forbidden' };
+    return { ok: false, agentName, reason: 'error', detail: err instanceof WriteError ? String(err.status) : '' };
+  }
+}
+
 export async function clipvilleComment(agentId: string, issueId: string, text: string, clientRequestId: string, files: readonly OutgoingFile[] = [], progress?: Progress): Promise<ChatResult<{ ref: string; url: string; message: ChatMessage }>> {
   const typed = text.trim();
   const problem = outgoingProblem(typed, files, false);
@@ -3709,16 +4206,20 @@ export async function clipvilleClosedTasks(agentId: string): Promise<ChatResult<
 /** A página anexada a um pedido de aprovação, lida com o login de quem usa: o mesmo arquivo que seria publicado. */
 export async function clipvillePage(id: string): Promise<{ ok: true; html: string } | { ok: false; text: string }> {
   if (!UUID_RE.test(id)) return { ok: false, text: tr('O pedido aponta para um anexo inválido. Veja pelo Paperclip.') };
+  const path = `/api/attachments/${encodeURIComponent(id)}/content`;
   try {
-    const res = await realFetch(`/api/attachments/${encodeURIComponent(id)}/content`, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'manual' });
-    if (res.type === 'opaqueredirect' || res.status === 401) return { ok: false, text: tr('Seu login venceu: recarregue a página.') };
-    if (!res.ok) return { ok: false, text: tr('O Paperclip não entregou a página (erro {0}). Veja pelo Paperclip.', [res.status]) };
-    if (!/html/i.test(res.headers.get('Content-Type') ?? '')) return { ok: false, text: tr('O anexo não é uma página (HTML). Veja pelo Paperclip.') };
-    if (Number(res.headers.get('Content-Length') ?? 0) > PAGE_MAX) return { ok: false, text: tr('A página tem mais de 5 MB. Veja pelo Paperclip.') };
-    const html = await res.text();
-    if (!html.trim()) return { ok: false, text: tr('A página está vazia.') };
-    if (html.length > PAGE_MAX) return { ok: false, text: tr('A página tem mais de 5 MB. Veja pelo Paperclip.') };
-    return { ok: true, html };
+    // 0.12.0: com limite de tempo, como as outras leituras (a página tem até 5 MB: o limite é o de um arquivo).
+    return await timed(path, UPLOAD_TIMEOUT_MS, async (signal): Promise<{ ok: true; html: string } | { ok: false; text: string }> => {
+      const res = await realFetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal });
+      if (res.type === 'opaqueredirect' || res.status === 401) return { ok: false, text: tr('Seu login venceu: recarregue a página.') };
+      if (!res.ok) return { ok: false, text: tr('O Paperclip não entregou a página (erro {0}). Veja pelo Paperclip.', [res.status]) };
+      if (!/html/i.test(res.headers.get('Content-Type') ?? '')) return { ok: false, text: tr('O anexo não é uma página (HTML). Veja pelo Paperclip.') };
+      if (Number(res.headers.get('Content-Length') ?? 0) > PAGE_MAX) return { ok: false, text: tr('A página tem mais de 5 MB. Veja pelo Paperclip.') };
+      const html = await res.text();
+      if (!html.trim()) return { ok: false, text: tr('A página está vazia.') };
+      if (html.length > PAGE_MAX) return { ok: false, text: tr('A página tem mais de 5 MB. Veja pelo Paperclip.') };
+      return { ok: true, html };
+    });
   } catch {
     return { ok: false, text: tr('Não consegui ler a página no Paperclip. Tente de novo.') };
   }

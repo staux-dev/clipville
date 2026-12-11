@@ -1,3 +1,5 @@
+import type { OfficeForm } from './form-format.js';
+
 // Tipos de office-format.js para a tela (TypeScript). O módulo em si é JavaScript puro, porque o processo de fundo da
 // extensão e a prévia (Node) usam o mesmo arquivo.
 
@@ -14,6 +16,11 @@ export interface OfficeAccount {
   name?: string;
   short?: string;
   color?: string;
+  /**
+   * 0.12.0: o código de outra conexão que é a mesma assinatura (a mesma conta conectada duas vezes no Paperclip). O selo
+   * e o cartão de uso desta conexão passam a ser os daquela, com o número mais novo das duas. Um nível só.
+   */
+  sameAs?: string;
 }
 
 /** O nome de uma pessoa no Clipville (desde a 0.9.0). */
@@ -36,6 +43,8 @@ export interface OfficeConfig {
   people?: OfficePerson[];
   orders?: { to?: string[] | 'any'; byUser?: Record<string, string> };
   publish?: { action: string; url: string };
+  /** Os formulários de pedido (desde a 0.11.0; só no arquivo). */
+  forms?: OfficeForm[];
   looks?: Record<string, 'f' | 'm'>;
   createAgent?: boolean;
 }

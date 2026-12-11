@@ -37,7 +37,7 @@
 export default {
   id: "clipville",
   apiVersion: 1,
-  version: "0.10.0",
+  version: "0.12.1",
   displayName: "Clipville",
   description:
     "Your agents' office in pixel art: who is working, on what, and who is waiting for you. Built on the Habblaud office view (MIT, Márcio Junior), wired to Paperclip data. By Staux.",

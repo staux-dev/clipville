@@ -7,6 +7,8 @@
 //
 // As frases de erro saem em português, com lacunas {0}, {1}: a tela as passa por tr() (o inglês está em locale-en.ts).
 
+import { cleanForms, isFormError } from './form-format.js';
+
 export const FORMAT_VERSION = 1;
 
 /** O padrão do produto: nenhuma sala criada, todos na sala geral, programas sem IA escondidos, botão "Novo agente" à vista. */
@@ -43,7 +45,7 @@ const ROOM_ID = /^[a-z0-9-]{1,40}$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const ACTION = /^[a-z0-9_]{1,60}$/;
 /** Campos do formato, na ordem em que a configuração limpa sai. */
-const FIELDS = ['version', 'rooms', 'fallbackRoom', 'hide', 'hideProcessAgents', 'titles', 'accounts', 'people', 'orders', 'publish', 'looks', 'createAgent'];
+const FIELDS = ['version', 'rooms', 'fallbackRoom', 'hide', 'hideProcessAgents', 'titles', 'accounts', 'people', 'orders', 'publish', 'forms', 'looks', 'createAgent'];
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const count = (s) => [...s].length;
@@ -216,7 +218,7 @@ function clean(input) {
     input.accounts.forEach((a, i) => {
       const n = i + 1;
       if (!isObject(a)) bad('A conta {0} está num formato que o Clipville não entende.', n);
-      for (const k of Object.keys(a)) if (!['match', 'name', 'short', 'color'].includes(k)) ignored.push(`accounts[${i}].${k}`);
+      for (const k of Object.keys(a)) if (!['match', 'name', 'short', 'color', 'sameAs'].includes(k)) ignored.push(`accounts[${i}].${k}`);
       if (typeof a.match !== 'string' || !a.match.trim() || count(a.match.trim()) > LIMITS.match) bad('A conta {0} precisa dizer a conexão (match), com até {1} letras.', n, LIMITS.match);
       const acc = { match: a.match.trim() };
       if (a.name !== undefined) {
@@ -234,8 +236,21 @@ function clean(input) {
         if (typeof a.color !== 'string' || !COLOR.test(a.color)) bad('A cor da conta {0} precisa estar no formato #rrggbb.', n);
         acc.color = a.color.toLowerCase();
       }
+      // 0.12.0: a mesma assinatura de outra conexão (o código dela). Vazio é o mesmo que nada.
+      if (a.sameAs !== undefined && a.sameAs !== null && a.sameAs !== '') {
+        if (typeof a.sameAs !== 'string' || !a.sameAs.trim() || count(a.sameAs.trim()) > LIMITS.match) bad('A conta {0} diz ser a mesma assinatura de uma conexão num formato que o Clipville não entende.', n);
+        const to = a.sameAs.trim();
+        if (to === acc.match) bad('A conta {0} diz ser a mesma assinatura dela mesma.', n);
+        acc.sameAs = to;
+      }
       if (!accounts.some((x) => x.match === acc.match)) accounts.push(acc);
     });
+    // Um nível só: a conta apontada não pode apontar para uma terceira (nem de volta).
+    for (const acc of accounts) {
+      if (!acc.sameAs) continue;
+      const target = accounts.find((x) => x.match === acc.sameAs);
+      if (target?.sameAs) bad('A conta {0} diz ser a mesma assinatura de {1}, que por sua vez diz ser a mesma de outra. Aponte as duas para a mesma conexão.', acc.match, acc.sameAs);
+    }
     out.accounts = accounts;
   }
 
@@ -292,6 +307,18 @@ function clean(input) {
     const urlOk = typeof p.url === 'string' && p.url.startsWith('https://') && count(p.url) <= LIMITS.publishUrl && !/[\s<>"'`\u0000-\u001f]/.test(p.url);
     if (typeof p.action !== 'string' || !ACTION.test(p.action) || !urlOk) bad('A regra de publicar precisa ter a ação (até 60 letras minúsculas, números ou _) e um endereço https:// de até 300 letras.');
     out.publish = { action: p.action, url: p.url };
+  }
+
+  // Formulários de pedido (desde a 0.11.0): só no arquivo, sem botão na janela; a regra está em form-format.js.
+  if (input.forms !== undefined) {
+    try {
+      const r = cleanForms(input.forms);
+      if (r.forms.length) out.forms = r.forms;
+      ignored.push(...r.ignored);
+    } catch (err) {
+      if (isFormError(err)) bad(err.message, ...(err.args ?? []));
+      throw err;
+    }
   }
 
   // Visual (boneco feminino ou masculino)

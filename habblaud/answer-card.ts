@@ -160,7 +160,8 @@ export class ClipvilleAnswerCard {
       this.toggleForm(this.mode, false);
     });
 
-    this.link = h('a', { class: 'cv-link cv-card__link', attrs: { href: '/' } });
+    // 0.12.0: numa aba nova (09/12/2026): na mesma aba, o link tirava a pessoa do Clipville.
+    this.link = h('a', { class: 'cv-link cv-card__link', attrs: { href: '/', target: '_blank', rel: 'noopener noreferrer' } });
     this.status = h('p', { class: 'ui-perm__status', role: 'status', attrs: { 'aria-live': 'polite' } });
 
     this.el = h(

@@ -7,8 +7,8 @@
 // Desde a 0.10.0 ele mesmo mede o uso das contas de assinatura do Claude ligadas ao medidor (a chave fica no cofre do
 // Paperclip), sem programa nem passo no servidor; ver "o medidor dentro da extensão", mais abaixo.
 // O resto da tela continua lendo o Paperclip pelo navegador de quem abre a página.
-// O build empacota o SDK do Paperclip e os formatos (../habblaud/office-format.js, character-format.js e
-// meter-format.js) junto (worker.js).
+// O build empacota o SDK do Paperclip e os formatos (../habblaud/office-format.js, com o form-format.js dele,
+// character-format.js e meter-format.js) junto (worker.js).
 //
 // Travas:
 // - só pessoa grava: o Paperclip entrega quem pede (actor.type "user", "agent" ou "system"), montado por ele, e tudo o
@@ -534,7 +534,7 @@ const plugin = definePlugin({
       return { ok: true, people, usage: await usageFor(who.companyId, now), meters: meterStatus(who.companyId) };
     });
 
-    ctx.logger.info("Clipville 0.10.0 pronto: guarda a configuração do escritório e os bonecos, sabe quem está com o Clipville aberto e mede o uso das contas de assinatura ligadas ao medidor; a tela lê o Paperclip pelo navegador de quem abre a página.");
+    ctx.logger.info("Clipville 0.12.1 pronto: guarda a configuração do escritório e os bonecos, sabe quem está com o Clipville aberto e mede o uso das contas de assinatura ligadas ao medidor; a tela lê o Paperclip pelo navegador de quem abre a página.");
   },
   // 0.10.0: a configuração da extensão mudou (alguém ligou, trocou ou desligou o medidor) ou chegou na partida do
   // processo. Sem este gancho, o Paperclip reiniciaria o processo a cada mudança, e a presença (só na memória) se perderia.

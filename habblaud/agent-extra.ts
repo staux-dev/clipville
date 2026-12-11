@@ -7,6 +7,10 @@
 // Desde a 0.8.0, na reprodução da linha do tempo o agente vem do retrato reproduzido, sem o campo `clipville`: o
 // "Conversar" fica desligado com a frase do Habblaud, o alerta amarelo diz o que ele esperava naquele momento, as
 // linhas de estatística do Habblaud somem e uma nota diz que os pedidos e a conversa voltam ao vivo.
+//
+// Desde a 0.11.0, embaixo do "Conversar" vem um botão para cada formulário de pedido que aponta para o agente (chave
+// `forms` da configuração); ele abre a janela do formulário (request-form.ts). Some na reprodução e fica desligado com o
+// agente pausado.
 import type { AgentInfo } from '../../../shared/types';
 import type { ClipvilleTokens } from '../../../shared/clipville-types';
 import type { UiContext } from '../ui/context';
@@ -15,14 +19,18 @@ import { h, setAttr, setHidden, setText, setTitle } from '../ui/dom';
 import { formatDateTime, formatDuration, formatTokens, formatUSD, relativeTime } from '../ui/format';
 import { ICONS, pixelIcon } from '../ui/icons';
 import { openClipvilleChat } from './chat-window';
+import { openClipvilleForm } from './request-form';
 import { clipvilleState } from './adapter';
 import { isOwnPage } from './paperclip-link';
 import { tr } from '../../../shared/i18n';
 
 export const CHAT_ICON = pixelIcon(['.#########.', '#.........#', '#.#..#..#.#', '#.........#', '.#########.', '..##.......', '..#........']);
+/** O ícone dos botões de formulário (0.11.0): uma folha com a ponta dobrada e linhas, do tamanho do balão do "Conversar". */
+export const FORM_ICON = pixelIcon(['#######...', '#.....##..', '#.###.#.#.', '#.....####', '#.######.#', '#........#', '#.######.#', '#........#', '##########']);
 
+/** Um link para uma página do Paperclip. Desde a 0.12.0, numa aba nova: na mesma aba, ele tirava a pessoa do Clipville. */
 function link(text: string): HTMLAnchorElement {
-  return h('a', { class: 'cv-link', text, attrs: { href: '/' } });
+  return h('a', { class: 'cv-link', text, attrs: { href: '/', target: '_blank', rel: 'noopener noreferrer' } });
 }
 
 function setLink(a: HTMLAnchorElement, url: string | undefined): void {
@@ -99,6 +107,14 @@ export class ClipvilleAgentPanel {
   private ctx: UiContext | null = null;
   /** Na reprodução, logo depois do botão "Conversar". */
   private replayNote = h('p', { class: 'cv-replay-note', hidden: true });
+  /**
+   * 0.12.0: o agente espera outra pessoa (o cartão é de um pedido dela). Logo depois do "Conversar": quem abriu a tela
+   * fica sabendo, mas o cartão não aparece para ela ("o que é de cada um é de cada um", regra de produto de 07/12/2026).
+   */
+  private otherNote = h('p', { class: 'cv-replay-note cv-other-note', hidden: true });
+  /** Os botões dos formulários de pedido (0.11.0), logo depois da nota da reprodução. */
+  private forms = h('div', { class: 'cv-forms', hidden: true });
+  private formsKey = '';
 
   constructor() {
     this.waitLink = link(tr('Abrir no Paperclip para responder'));
@@ -185,13 +201,20 @@ export class ClipvilleAgentPanel {
   button(a: AgentInfo | null, live: boolean, btn: HTMLElement, label: HTMLElement, tag: HTMLElement): void {
     const cv = a?.clipville;
     const replay = this.replaying;
-    if (!a || (!cv && !replay)) return;
+    if (!a || (!cv && !replay)) {
+      this.formsKey = '';
+      setHidden(this.forms, true);
+      return;
+    }
     if (!this.iconSet) {
       const icon = btn.querySelector('.ui-term-cta__icon');
       if (icon) icon.innerHTML = CHAT_ICON;
       this.iconSet = true;
     }
     if (!this.replayNote.isConnected) btn.after(this.replayNote);
+    if (!this.otherNote.isConnected) this.replayNote.after(this.otherNote);
+    if (!this.forms.isConnected) this.otherNote.after(this.forms);
+    this.renderForms(a, live && !replay && !!cv);
     if (replay || !cv) {
       // Desligado como o Habblaud desliga o terminal: aria-disabled, e o clique mostra a frase embaixo do botão.
       setText(label, tr('Conversar'));
@@ -223,6 +246,35 @@ export class ClipvilleAgentPanel {
     );
   }
 
+  /**
+   * Um botão por formulário do agente, no mesmo desenho do "Conversar" (linha inteira, ícone em pixels e o nome na
+   * letra do Habblaud; ajuste de 08/12/2026). Redesenha só quando o agente, os formulários ou o estado mudam.
+   * Pausado, fica apagado como o "Conversar" (aria-disabled, para a dica continuar aparecendo).
+   */
+  private renderForms(a: AgentInfo, live: boolean): void {
+    const list = live ? clipvilleState.forms(a.id) : [];
+    const paused = !!a.clipville?.paused;
+    const key = list.length ? JSON.stringify([a.id, paused, list.map((f) => [f.id, f.label])]) : '';
+    if (key === this.formsKey) return;
+    this.formsKey = key;
+    setHidden(this.forms, !list.length);
+    this.forms.replaceChildren(...list.map((f) => {
+      const icon = h('span', { class: 'ui-term-cta__icon', attrs: { 'aria-hidden': 'true' } });
+      icon.innerHTML = FORM_ICON;
+      const b = h('button', {
+        class: 'ui-btn ui-term-cta cv-forms__btn', type: 'button',
+        title: paused ? tr('Agente pausado. Tire a pausa no Paperclip e volte.') : tr('Abre o formulário "{0}". Ao enviar, vira uma tarefa para {1}.', [f.label, a.name]),
+        attrs: { 'aria-haspopup': 'dialog' },
+      }, icon, h('span', { class: 'ui-term-cta__label', text: f.label }));
+      setAttr(b, 'aria-disabled', paused ? 'true' : null);
+      b.classList.toggle('is-disabled', paused);
+      b.addEventListener('click', () => {
+        if (!paused) openClipvilleForm(a.id, f.id, b);
+      });
+      return b;
+    }));
+  }
+
   /** Texto do alerta amarelo: onde se responde (no Habblaud ele manda ir ao terminal). */
   alert(a: AgentInfo, text: HTMLElement): void {
     if (this.replaying) {
@@ -251,6 +303,9 @@ export class ClipvilleAgentPanel {
     setLink(this.waitLink, a.status === 'waiting' ? cv?.waitUrl : undefined);
     setText(this.replayNote, replay ? tr('Reprodução: os pedidos e a conversa voltam quando você voltar ao vivo (L).') : '');
     setHidden(this.replayNote, !replay);
+    const other = live ? cv?.waitingOther : undefined;
+    setText(this.otherNote, other ? tr('Esperando {0}: {1}. O pedido é de {0}, e só {0} responde.', [other.who, other.reason]) : '');
+    setHidden(this.otherNote, !other);
     // As linhas de estatística do Habblaud (ferramentas, tokens, custo...) falariam de um agente sem esses números.
     const statsSec = stats.el?.closest<HTMLElement>('.ui-sec');
     if (statsSec) setHidden(statsSec, replay);

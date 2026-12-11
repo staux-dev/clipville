@@ -1224,20 +1224,21 @@ index 9d1f490..517c728 100644
      this.sidebarBtn.setAttribute('aria-pressed', String(this.ctx.isPanelOpen('sidebar')));
      this.feedBtn.setAttribute('aria-pressed', String(this.ctx.isPanelOpen('feed')));
 diff --git a/client/src/ui/usage.ts b/client/src/ui/usage.ts
-index 35f34d0..a62b6ab 100644
+index 35f34d0..42ef7ad 100644
 --- a/client/src/ui/usage.ts
 +++ b/client/src/ui/usage.ts
-@@ -7,6 +7,9 @@
+@@ -7,6 +7,10 @@
  // Conta do Codex: os números vêm dos arquivos de sessão dele, que só se renovam enquanto alguma sessão roda; por isso
  // a idade ("há 12 min") fica sempre à mostra. Sem cota nem créditos ("sem cota") nunca vira 0%. Não há o que
  // instalar para o uso: "Como funciona" abre a ajuda na seção do Codex. Sem Opus/Sonnet nem e-mail (só o plano).
 +// Clipville (0.9.0): só ganha cartão a conta de assinatura do Claude, que a ponte marca com `clipville` (a de chave de
 +// API não tem janela de 5 h nem semanal); o número vem da última rodada de um agente, então a idade fica sempre à
 +// mostra, sem "Como ativar" (não há o que instalar), e a dica traz a nota da ponte.
++// Clipville (0.12.1): os cartões têm tamanho fixo e ficam num carrossel, com uma seta de cada lado quando não cabem todos.
  import type { AccountInfo } from '../../../shared/types';
  import type { UiContext } from './context';
  import { h, KeyedList, setAttr, setHidden, setStyleVar, setText, setTitle, setVariant } from './dom';
-@@ -21,6 +24,7 @@ export const SOURCE_LABEL: Record<NonNullable<AccountInfo['usage']>['source'], s
+@@ -21,6 +25,7 @@ export const SOURCE_LABEL: Record<NonNullable<AccountInfo['usage']>['source'], s
    cache: tr('cache do /usage do Claude Code'),
    statusline: tr('ao vivo (statusline do Claude Code)'),
    codex: tr('arquivos do Codex'),
@@ -1245,7 +1246,7 @@ index 35f34d0..a62b6ab 100644
  };
  
  /** Origem para mostrar: o arquivo ao vivo pode ter sido gravado pelo mod do Habblaud ou pelo tap. */
-@@ -154,6 +158,11 @@ export function createUsageSetup(): HTMLElement {
+@@ -154,6 +159,11 @@ export function createUsageSetup(): HTMLElement {
  /** ok/stale: números recentes/antigos; empty: sem números; noquota: Codex sem cota nem créditos (nunca 0%). */
  export type CardState = 'ok' | 'stale' | 'empty' | 'noquota';
  
@@ -1257,7 +1258,7 @@ index 35f34d0..a62b6ab 100644
  function hasWindows(a: Pick<AccountInfo, 'usage'>): boolean {
    return !!a.usage && !!(a.usage.fiveHour || a.usage.sevenDay);
  }
-@@ -168,10 +177,10 @@ export function cardState(a: Pick<AccountInfo, 'usage' | 'usageStatus'>): CardSt
+@@ -168,10 +178,10 @@ export function cardState(a: Pick<AccountInfo, 'usage' | 'usageStatus'>): CardSt
  }
  
  /** A idade dos números fica sempre à mostra? (Codex: só se renovam enquanto alguma sessão roda.) */
@@ -1270,7 +1271,7 @@ index 35f34d0..a62b6ab 100644
  }
  
  /** Linha embaixo do nome: e-mail; no Codex (sem e-mail), o plano; nas outras, a pasta. */
-@@ -182,10 +191,10 @@ export function usageSubtitle(a: Pick<AccountInfo, 'email' | 'plan' | 'configDir
+@@ -182,10 +192,10 @@ export function usageSubtitle(a: Pick<AccountInfo, 'email' | 'plan' | 'configDir
  }
  
  /** Mensagem no lugar das barras (estados sem números): [longa, curta]. */
@@ -1283,12 +1284,56 @@ index 35f34d0..a62b6ab 100644
    return [tr('sem dados de uso'), tr('sem dados')];
  }
  
-@@ -215,10 +224,13 @@ export class UsageCards {
+@@ -203,30 +213,61 @@ export function codexUsageNote(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'p
+ 
+ export class UsageCards {
+   readonly el: HTMLElement;
++  /** Clipville (0.12.1): a fila dos cartões, que rola de lado (carrossel). `el` junta as duas setas e a fila. */
++  private track: HTMLElement;
++  private prevBtn: HTMLButtonElement;
++  private nextBtn: HTMLButtonElement;
++  /** Quantos cartões aparecem de cada vez (todos, quando cabem). */
++  private shown = 0;
+   private list: KeyedList<AccountInfo>;
+   private refs = new WeakMap<HTMLElement, CardRefs>();
++  private ro?: ResizeObserver;
++  private watched = new WeakSet<Element>();
++  private fitQueued = false;
+ 
+   constructor(private ctx: UiContext) {
+-    this.el = h('div', { class: 'ui-usage', role: 'group', attrs: { 'aria-label': tr('Uso por conta') } });
+-    this.list = new KeyedList<AccountInfo>(this.el, {
++    const arrow = (dir: 1 | -1, icon: string, label: string) => {
++      const btn = h('button', { class: `ui-usage__nav ui-usage__nav--${dir < 0 ? 'prev' : 'next'} is-off`, type: 'button', title: label, tabIndex: -1, attrs: { 'aria-label': label }, on: { click: () => this.page(dir) } });
++      btn.innerHTML = icon;
++      return btn;
++    };
++    this.prevBtn = arrow(-1, ICONS.chevronLeft, tr('Contas anteriores'));
++    this.nextBtn = arrow(1, ICONS.chevronRight, tr('Mais contas'));
++    this.track = h('div', { class: 'ui-usage__track' });
++    this.el = h('div', { class: 'ui-usage', role: 'group', attrs: { 'aria-label': tr('Uso por conta') } }, this.prevBtn, this.track, this.nextBtn);
++    this.list = new KeyedList<AccountInfo>(this.track, {
+       key: (a) => a.id,
+-      create: () => this.createCard(),
+-      update: (el, a) => this.updateCard(el, a),
++      // Cada cartão numa caixa própria, que é o passo do carrossel. Efeito de propósito: as regras do styles.css para 3
++      // ou 4 contas (`.ui-usage-card:nth-child(3)`), que escondiam contadores e a marca para os cartões caberem, deixam
++      // de valer; com o carrossel, os cartões que não cabem ficam atrás da seta.
++      create: () => h('div', { class: 'ui-usage__slot' }, this.createCard()),
++      update: (el, a) => this.updateCard(el.firstElementChild as HTMLElement, a),
      });
-     // A largura da janela mudou: refaz a conta de cabem-ou-não (ver fit()).
-     if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.fit()).observe(ctx.root);
+-    // A largura da janela mudou: refaz a conta de cabem-ou-não (ver fit()).
+-    if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.fit()).observe(ctx.root);
++    this.track.addEventListener('scroll', () => this.arrows(), { passive: true });
++    // A dica de cada cartão fica fora da fila (que corta o que passa da borda): ela é posta embaixo do cartão.
++    this.track.addEventListener('pointerover', (e) => this.placeTip(e.target));
++    this.track.addEventListener('focusin', (e) => this.placeTip(e.target));
++    // A janela, a fila ou um item da barra mudou de tamanho: refaz a conta (ver fit()), uma vez por quadro.
++    if (typeof ResizeObserver === 'function') this.ro = new ResizeObserver(() => this.queueFit());
++    this.ro?.observe(ctx.root);
++    this.ro?.observe(this.el);
 +    // Clipville: a fileira de rostos da barra de cima mudou de tamanho (clipville/ui.ts).
-+    addEventListener('clipville:topbar', () => this.fit());
++    addEventListener('clipville:topbar', () => this.queueFit());
    }
  
    render(): void {
@@ -1298,7 +1343,144 @@ index 35f34d0..a62b6ab 100644
      this.list.sync(accounts);
      this.el.classList.toggle('is-empty', accounts.length === 0);
      setStyleVar(this.el, '--count', String(accounts.length));
-@@ -337,6 +349,7 @@ export class UsageCards {
+     // Medir força o layout da página, e o render roda a cada quadro no replay: só quando as contas mudam (a largura da
+-    // janela fica com o ResizeObserver do construtor).
++    // janela e a dos outros itens da barra ficam com o ResizeObserver).
+     const key = accounts.map((a) => a.id).join('|');
+     if (key !== this.fitKey) {
+       this.fitKey = key;
++      // Lista nova: o carrossel volta ao começo (o WebKit mantinha a fila rolada para o cartão de antes).
++      this.track.scrollLeft = 0;
+       this.fit();
+     }
+   }
+@@ -234,33 +275,106 @@ export class UsageCards {
+   /** Contas da última medida em fit() (ver render). */
+   private fitKey = '';
+ 
++  private queueFit(): void {
++    if (this.fitQueued) return;
++    this.fitQueued = true;
++    requestAnimationFrame(() => {
++      this.fitQueued = false;
++      this.fit();
++    });
++  }
++
+   /**
+-   * Os cartões não cabem na linha da barra (muitas contas ou janela estreita)? Então vão para uma segunda linha
+-   * (`has-usage-row` na raiz, regras em styles.css). Só conta os tamanhos mínimos, que não dependem de a fila estar
+-   * numa linha ou na outra, então o resultado não oscila. No celular a barra já tem duas linhas (bloco próprio do CSS).
++   * Clipville (0.12.1): os cartões têm tamanho fixo e ficam num carrossel. Cabem todos? Aparecem todos, sem setas. Não
++   * cabem? Aparecem só cartões inteiros (quantos couberem, no mínimo um), e as setas andam uma página. Só quando nem um
++   * cartão cabe na linha (janela estreita) a fila vai para uma segunda linha (`has-usage-row`, como no Habblaud). A
++   * decisão da linha usa a largura natural dos outros itens, que não depende de a fila estar numa linha ou na outra,
++   * então o resultado não oscila. No celular a barra já tem duas linhas (bloco próprio do CSS).
+    */
+   private fit(): void {
+     const bar = this.el.parentElement;
+     if (!bar) return;
++    const px = (v: string) => Number.parseFloat(v) || 0;
++    const own = getComputedStyle(this.el);
++    const trackStyle = getComputedStyle(this.track);
++    const count = this.list.size;
++    const cardW = px(own.getPropertyValue('--usage-card-w')) || 248;
++    const minW = px(own.getPropertyValue('--usage-card-min')) || 188;
++    const gap = px(trackStyle.columnGap);
++    const pad = px(trackStyle.paddingLeft) + px(trackStyle.paddingRight);
++    const nav = (px(own.getPropertyValue('--usage-nav-w')) || 20) + px(own.columnGap);
++    const all = count * cardW + Math.max(0, count - 1) * gap + pad;
+     if (window.matchMedia('(max-width: 600px)').matches) {
+       this.ctx.root.classList.remove('has-usage-row');
+-      return;
++    } else {
++      const barStyle = getComputedStyle(bar);
++      const others = [...bar.children].filter((c) => c !== this.el && getComputedStyle(c).display !== 'none');
++      for (const c of others) {
++        if (this.watched.has(c)) continue;
++        this.watched.add(c);
++        this.ro?.observe(c);
++      }
++      const fits = usageRowFits({
++        barWidth: bar.clientWidth - px(barStyle.paddingLeft) - px(barStyle.paddingRight),
++        others: others.map((c) => Math.max((c as HTMLElement).offsetWidth, c.scrollWidth)),
++        gap: px(barStyle.columnGap),
++        cardGap: 0,
++        cards: count ? [Math.min(all, minW + pad + 2 * nav)] : [],
++      });
++      this.ctx.root.classList.toggle('has-usage-row', !fits);
+     }
+-    const barStyle = getComputedStyle(bar);
+-    const px = (v: string) => Number.parseFloat(v) || 0;
+-    // Largura natural dos outros itens (scrollWidth): na linha única eles encolhem, na linha de baixo não, e a
+-    // decisão não pode depender de em qual dos dois estados a barra está.
+-    const others = [...bar.children]
+-      .filter((c) => c !== this.el && getComputedStyle(c).display !== 'none')
+-      .map((c) => Math.max((c as HTMLElement).offsetWidth, c.scrollWidth));
+-    const fits = usageRowFits({
+-      barWidth: bar.clientWidth - px(barStyle.paddingLeft) - px(barStyle.paddingRight),
+-      others,
+-      gap: px(barStyle.columnGap),
+-      cardGap: px(getComputedStyle(this.el).columnGap),
+-      cards: [...this.el.children].map((c) => px(getComputedStyle(c).minWidth)),
+-    });
+-    this.ctx.root.classList.toggle('has-usage-row', !fits);
++    // Com a linha decidida, a largura da fila é a final.
++    const avail = this.el.clientWidth;
++    const carousel = count > 1 && all > avail + 0.5;
++    this.shown = carousel ? Math.max(1, Math.floor((avail - pad - 2 * nav + gap) / (cardW + gap))) : Math.max(1, count);
++    this.el.classList.toggle('is-carousel', carousel);
++    setStyleVar(this.el, '--usage-shown', String(this.shown));
++    this.arrows();
++  }
++
++  /** Uma página para o lado: os cartões que estavam escondidos daquele lado. */
++  private page(dir: 1 | -1): void {
++    const first = this.track.firstElementChild as HTMLElement | null;
++    if (!first) return;
++    const step = (first.offsetWidth + (Number.parseFloat(getComputedStyle(this.track).columnGap) || 0)) * this.shown;
++    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
++    this.track.scrollBy({ left: dir * step, behavior: smooth ? 'smooth' : 'auto' });
++  }
++
++  /**
++   * Cada seta só aparece quando há cartão escondido do lado dela; o lugar dela continua reservado. A conta é pela posição
++   * dos cartões dentro da fila (offsetLeft, que ignora a animação de entrada), e não pelo fim da rolagem: o navegador
++   * pode deixar uns pontos de sobra depois do último.
++   */
++  private arrows(): void {
++    const t = this.track;
++    const on = this.el.classList.contains('is-carousel');
++    const style = getComputedStyle(t);
++    const from = t.scrollLeft + (Number.parseFloat(style.paddingLeft) || 0) - 1;
++    const to = t.scrollLeft + t.clientWidth - (Number.parseFloat(style.paddingRight) || 0) + 1;
++    const slots = ([...t.children] as HTMLElement[]).filter((s) => s.offsetWidth > 0);
++    const left = on && slots.some((s) => s.offsetLeft < from);
++    const right = on && slots.some((s) => s.offsetLeft + s.offsetWidth > to);
++    const active = document.activeElement;
++    for (const [btn, show] of [[this.prevBtn, left], [this.nextBtn, right]] as const) {
++      btn.classList.toggle('is-off', !show);
++      btn.tabIndex = show ? 0 : -1;
++    }
++    // A seta clicada some no fim da fila: o foco do teclado passa para a outra, em vez de se perder.
++    if ((active === this.prevBtn && !left && right) || (active === this.nextBtn && !right && left)) (left ? this.prevBtn : this.nextBtn).focus();
++  }
++
++  /** Põe a dica embaixo do cartão: ela é fixa na barra de cima, que é o bloco de contenção dela (backdrop-filter). */
++  private placeTip(target: EventTarget | null): void {
++    const card = (target as Element | null)?.closest?.('.ui-usage-card') as HTMLElement | null;
++    const bar = this.el.closest('.ui-topbar');
++    if (!card || !bar) return;
++    const c = card.getBoundingClientRect();
++    const b = bar.getBoundingClientRect();
++    const tip = card.querySelector('.ui-usage-tip') as HTMLElement | null;
++    const tipW = tip?.offsetWidth || 380;
++    setStyleVar(card, '--tip-top', `${Math.round(c.bottom - b.top + 8)}px`);
++    setStyleVar(card, '--tip-right', `${Math.round(Math.max(8, Math.min(b.right - c.right, b.width - tipW - 8)))}px`);
+   }
+ 
+   private createCard(): HTMLElement {
+@@ -337,6 +451,7 @@ export class UsageCards {
      const r = this.refs.get(card)!;
      const now = this.ctx.now();
      const codex = isCodex(a);
@@ -1306,7 +1488,9 @@ index 35f34d0..a62b6ab 100644
      updateAccountChip(r.chip, a);
      setStyleVar(card, '--acc', a.color);
      setText(r.name, a.name);
-@@ -371,7 +384,9 @@ export class UsageCards {
+@@ -369,9 +484,11 @@ export class UsageCards {
+       setText(r.stateText, age);
+       setTitle(
          r.state,
 -        codex
 -          ? tr('Atualizado {0}: o Codex só grava o uso enquanto alguma sessão roda.', [age])
@@ -1318,8 +1502,8 @@ index 35f34d0..a62b6ab 100644
 +            : tr('Números de {0}: podem não refletir o uso atual.', [age]),
        );
      }
-
-@@ -381,7 +396,7 @@ export class UsageCards {
+ 
+@@ -381,7 +498,7 @@ export class UsageCards {
      setText(r.msgLong, msgLong);
      setText(r.msgShort, msgShort);
      setHidden(r.msg, state !== 'empty' && state !== 'noquota');
@@ -1328,7 +1512,7 @@ index 35f34d0..a62b6ab 100644
      r.msg.classList.toggle('is-noquota', state === 'noquota');
      setTitle(r.msg, state === 'noquota' ? codexUsageNote(a, now) : '');
      setText(r.howLong, codex ? tr('Como funciona') : tr('Como ativar'));
-@@ -396,11 +411,15 @@ export class UsageCards {
+@@ -396,11 +513,15 @@ export class UsageCards {
      setText(r.tipTitle, `${a.name}${codex && !/codex/i.test(a.name) ? ' · Codex' : ''}${a.plan ? tr(' · plano {0}', [a.plan]) : ''}`);
      const rows: [string, string][] = [];
      if (codex) rows.push([tr('Ferramenta'), 'Codex']);
@@ -1347,7 +1531,7 @@ index 35f34d0..a62b6ab 100644
      const u = a.usage;
      if (u && (u.fiveHour || u.sevenDay)) {
        rows.push([tr('Sessão de 5 h'), five?.summary ?? '—']);
-@@ -413,13 +432,15 @@ export class UsageCards {
+@@ -413,13 +534,15 @@ export class UsageCards {
      }
      if (u && state === 'noquota') rows.push([tr('Cota'), tr('sem cota nem créditos agora')]);
      if (u && (state !== 'empty' || codex)) {
@@ -1365,7 +1549,7 @@ index 35f34d0..a62b6ab 100644
        const note = codexUsageNote(a, now);
        setText(r.tipNote, note);
        setHidden(r.tipNote, !note);
-@@ -427,6 +448,18 @@ export class UsageCards {
+@@ -427,6 +550,18 @@ export class UsageCards {
        return;
      }
  

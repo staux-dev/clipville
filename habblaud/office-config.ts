@@ -757,7 +757,7 @@ export class OfficeConfigWindow {
   }
 
   /** Muda um campo da conta; com tudo em branco, a entrada sai da configuração. */
-  private setAccount(c: OfficeConnection, field: 'name' | 'short' | 'color', value: string | undefined): void {
+  private setAccount(c: OfficeConnection, field: 'name' | 'short' | 'color' | 'sameAs', value: string | undefined): void {
     const d = this.draft!;
     const list = (d.accounts ??= []);
     let acc = this.accountOf(c);
@@ -768,7 +768,7 @@ export class OfficeConfigWindow {
     acc.match = c.id;
     if (value === undefined || !value.trim()) delete acc[field];
     else acc[field] = value;
-    if (!acc.name && !acc.short && !acc.color) d.accounts = list.filter((x) => x !== acc);
+    if (!acc.name && !acc.short && !acc.color && !acc.sameAs) d.accounts = list.filter((x) => x !== acc);
   }
 
   private accountRow(c: OfficeConnection, ro: boolean): HTMLElement {
@@ -790,7 +790,11 @@ export class OfficeConfigWindow {
     const color = h('input', { class: 'cv-office__color', type: 'color', attrs: { 'aria-label': tr('Cor da conta {0}', [c.name]), 'data-focus': `acc-color:${c.id}` } });
     color.value = acc?.color ?? c.auto.color;
     const auto = h('button', { class: 'ui-btn ui-btn--sm', type: 'button', text: tr('Cor automática'), attrs: { 'data-focus': `acc-auto:${c.id}` } });
-    for (const el of [name, short, color, auto]) el.disabled = ro;
+    // 0.12.0: "é a mesma assinatura de" outra conexão (a mesma conta conectada duas vezes no Paperclip). Com ela marcada,
+    // o selo e o cartão usam o nome, a letra e a cor da outra, e os campos desta ficam apagados.
+    const same = this.sameAsField(c, acc, ro);
+    const aliased = !!acc?.sameAs;
+    for (const el of [name, short, color, auto]) el.disabled = ro || aliased;
     setHidden(auto, !acc?.color);
     name.addEventListener('input', () => {
       this.setAccount(c, 'name', name.value);
@@ -818,7 +822,13 @@ export class OfficeConfigWindow {
     });
     paint();
     const kind = c.subscription ? tr('assinatura') : tr('chave de API');
-    const meta = [tr('no Paperclip: {0}', [c.name]), kind, ...(c.owner ? [tr('de {0}', [c.owner])] : []), plural(c.agents, '{0} agente', '{0} agentes')].join(' · ');
+    const meta = [
+      tr('no Paperclip: {0}', [c.name]),
+      kind,
+      ...(c.owner ? [tr('de {0}', [c.owner])] : []),
+      // 0.12.0: a conta padrão de uma pessoa, vista nas rodadas dos agentes "de quem pede".
+      c.perPerson ? tr('usada pelos agentes de conta de quem pede ({0})', [c.agents]) : plural(c.agents, '{0} agente', '{0} agentes'),
+    ].join(' · ');
     return h(
       'li',
       { class: 'cv-office__account' },
@@ -831,8 +841,50 @@ export class OfficeConfigWindow {
         h('label', { class: 'cv-office__field' }, h('span', { class: 'cv-office__field-label', text: tr('Cor') }), color),
         auto,
       ),
+      same,
       this.meterBlock(c),
     );
+  }
+
+  /**
+   * 0.12.0: a escolha "É a mesma assinatura de", com as outras conexões do mesmo motor e do mesmo tipo (assinatura ou chave)
+   * que não apontam para uma terceira. Null quando não há outra para escolher e nada está marcado.
+   */
+  private sameAsField(c: OfficeConnection, acc: OfficeAccount | undefined, ro: boolean): HTMLElement | null {
+    const all = this.view?.connections ?? [];
+    const others = all.filter((o) => o.id !== c.id && o.provider === c.provider && o.subscription === c.subscription && !this.accountOfId(o.id)?.sameAs);
+    const current = acc?.sameAs ?? '';
+    if (!others.length && !current) return null;
+    // Uma conexão que outras apontam para ela não pode apontar para uma terceira (um nível só).
+    const pointed = all.some((o) => o.id !== c.id && this.accountOfId(o.id)?.sameAs === c.id);
+    const select = h('select', { class: 'cv-office__input cv-office__same', attrs: { 'aria-label': tr('A conta {0} é a mesma assinatura de', [c.name]), 'data-focus': `acc-same:${c.id}` } },
+      h('option', { text: tr('Nenhuma: é uma assinatura à parte'), attrs: { value: '' } }),
+      ...others.map((o) => h('option', { text: `${cleanText(this.accountOfId(o.id)?.name ?? '') || o.auto.name} (${tr('no Paperclip: {0}', [o.name])})`, attrs: { value: o.id } })),
+    );
+    if (current && !others.some((o) => o.id === current)) select.append(h('option', { text: tr('Outra conexão ({0})', [current.slice(0, 8)]), attrs: { value: current } }));
+    select.value = current;
+    select.disabled = ro || (pointed && !current);
+    select.addEventListener('change', () => {
+      this.setAccount(c, 'sameAs', select.value || undefined);
+      this.touched();
+      this.renderBody();
+      this.body.querySelector<HTMLSelectElement>(`[data-focus="acc-same:${CSS.escape(c.id)}"]`)?.focus();
+    });
+    const hint = current
+      ? tr('O selo e o cartão de uso desta conta usam o nome, a letra e a cor da outra, com o número mais novo das duas.')
+      : pointed
+        ? tr('Outra conta aponta para esta: ela não pode apontar para uma terceira.')
+        : tr('Use quando a mesma conta estiver conectada duas vezes no Paperclip (uma pessoal e uma da empresa, por exemplo): as duas viram um cartão só.');
+    return h('div', { class: 'cv-office__same-row' },
+      h('label', { class: 'cv-office__field cv-office__field--grow' }, h('span', { class: 'cv-office__field-label', text: tr('É a mesma assinatura de') }), select),
+      h('p', { class: 'cv-office__hint', text: hint }),
+    );
+  }
+
+  /** A entrada da configuração de uma conexão pelo código (as da lista da aba). */
+  private accountOfId(id: string): OfficeAccount | undefined {
+    const c = (this.view?.connections ?? []).find((o) => o.id === id);
+    return c ? this.accountOf(c) : (this.draft!.accounts ?? []).find((x) => x.match === id);
   }
 
   // ---------------------------------------------------------------- o medidor de uso (0.10.0)
@@ -1076,7 +1128,7 @@ export class OfficeConfigWindow {
       h(
         'p',
         { class: 'cv-office__hint cv-office__file-only' },
-        tr('Ficam só no arquivo, sem botão nesta janela: quem recebe tarefa nova pela janela de conversa (orders), a regra de publicar do cartão de aprovação (publish), o sorteio feminino ou masculino de quem ainda não tem boneco salvo (looks) e o botão Novo agente (createAgent). Para mudar: Exportar, editar o arquivo e Importar.'),
+        tr('Ficam só no arquivo, sem botão nesta janela: quem recebe tarefa nova pela janela de conversa (orders), a regra de publicar do cartão de aprovação (publish), o sorteio feminino ou masculino de quem ainda não tem boneco salvo (looks), o botão Novo agente (createAgent) e os formulários de pedido (forms). Para mudar: Exportar, editar o arquivo e Importar.'),
       ),
     );
   }

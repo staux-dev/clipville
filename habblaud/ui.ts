@@ -22,6 +22,9 @@
 // Desde a 0.9.0: a fileira de rostos na barra de cima, antes do "Paperclip", com quem está com o Clipville aberto agora
 // (você primeiro; aba escondida, acinzentado; mais de 5 pessoas, os 5 primeiros e "+N"). Os dados vêm da ponte
 // (clipvillePresence). Os cartões de uso do plano são os do Habblaud (ui/usage.ts), preenchidos pela ponte.
+// Desde a 0.11.0: a janela dos formulários de pedido (request-form.ts), aberta pelo botão do formulário no painel do
+// agente; depois do envio, a tarefa criada abre na janela de conversa. Formulário começado também segura o recarregar
+// do escritório reorganizado, e a reprodução fecha a janela (o rascunho fica guardado).
 import './clipville.css';
 
 import type { FeedItem } from '../../../shared/types';
@@ -36,6 +39,7 @@ import { focusPermission, nextPermissionAgent } from '../ui/permission';
 import { clipvilleAgentsNotified, clipvilleNewAgents, clipvilleNotify, clipvillePresence, clipvilleState, type ClipvillePerson } from './adapter';
 import { CHAT_ICON } from './agent-extra';
 import { ClipvilleChatWindow } from './chat-window';
+import { ClipvilleRequestForm } from './request-form';
 import { isOwnPage } from './paperclip-link';
 import { stauxCredit } from './help';
 import { OfficeConfigWindow, openOfficeConfig, type OfficeTab } from './office-config';
@@ -312,6 +316,8 @@ export class ClipvilleUi implements UiComponent {
   private social: SocialPanel;
   private loginBanner: HTMLElement;
   private chat: ClipvilleChatWindow;
+  /** A janela dos formulários de pedido (0.11.0). */
+  private form: ClipvilleRequestForm;
   private office: OfficeConfigWindow;
   private newTask: HTMLButtonElement;
   /** Quem está com o Clipville aberto (0.9.0). */
@@ -332,6 +338,7 @@ export class ClipvilleUi implements UiComponent {
     const { root } = ctx;
     root.classList.add('cv-root');
     this.chat = new ClipvilleChatWindow(ctx);
+    this.form = new ClipvilleRequestForm(ctx);
     this.office = new OfficeConfigWindow(ctx);
     addEventListener('clipville:office-config', (event) => {
       const d = (event as CustomEvent<{ tab?: OfficeTab; opener?: HTMLElement | null }>).detail ?? {};
@@ -356,6 +363,24 @@ export class ClipvilleUi implements UiComponent {
     window.addEventListener('clipville:open-chat', (event) => {
       const { agentId, opener } = (event as CustomEvent<{ agentId: string; opener?: HTMLElement }>).detail;
       this.chat.open(agentId, 'chat', opener);
+    });
+    // O formulário de pedido (botão no painel do agente) e, depois de enviado, a tarefa criada na janela de conversa.
+    window.addEventListener('clipville:open-form', (event) => {
+      const { agentId, formId, opener } = (event as CustomEvent<{ agentId: string; formId: string; opener?: HTMLElement | null }>).detail;
+      if (this.ctx.store.replaying) {
+        this.replayBlocked();
+        return;
+      }
+      if (this.chat.openAgentId) this.chat.close(false);
+      this.form.open(agentId, formId, opener);
+    });
+    window.addEventListener('clipville:open-created', (event) => {
+      const { agentId, task, note, opener } = (event as CustomEvent<{ agentId: string; task: { id: string; ref: string; title: string; url: string }; note: string; opener?: HTMLElement | null }>).detail;
+      if (this.ctx.store.replaying || this.form.isOpen || document.querySelector('dialog[open]')) {
+        clipvilleNotify('info', note);
+        return;
+      }
+      this.chat.openCreated(agentId, task, note, opener);
     });
 
     // Botão "Paperclip": um link comum, para o botão do meio e o "abrir em nova aba" também funcionarem.
@@ -479,6 +504,7 @@ export class ClipvilleUi implements UiComponent {
     clipvilleState.setReplay(on);
     if (on) {
       if (this.chat.openAgentId) this.chat.close(false);
+      if (this.form.isOpen) this.form.close();
       if (this.office.isOpen) this.office.close();
     }
     const entry = this.ctx.root.querySelector<HTMLButtonElement>('.cv-office-entry .ui-btn');
@@ -519,7 +545,7 @@ export class ClipvilleUi implements UiComponent {
     }
     const mark = readMark();
     const recent = by !== 'self' && !!mark && Date.now() - mark.at < REORG_QUIET_MS;
-    if (this.office.isOpen || this.chat.hasDraft() || recent) {
+    if (this.office.isOpen || this.chat.hasDraft() || this.form.hasDraft() || recent) {
       this.showInfo(
         'reorg',
         by === 'other' ? tr('O escritório foi reorganizado por outra pessoa. Recarregue a página para ver as salas no lugar novo.') : tr('O escritório foi reorganizado. Recarregue a página para ver as salas no lugar novo.'),
