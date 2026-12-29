@@ -1,0 +1,27 @@
+schema: paperclip/v1
+agents:
+  ada:
+    role: pm
+    capabilities: Fala com as pessoas, divide o trabalho e traz o resultado.
+    adapter:
+      type: claude_local
+  theo:
+    role: general
+    capabilities: Escreve páginas de produto, e-mails e frases de banner.
+    adapter:
+      type: claude_local
+  mia:
+    role: designer
+    capabilities: Desenha os banners.
+    adapter:
+      type: claude_local
+  leo:
+    role: engineer
+    capabilities: Monta a página com o texto e o banner.
+    adapter:
+      type: claude_local
+  nina:
+    role: qa
+    capabilities: Confere tudo antes de chegar a uma pessoa.
+    adapter:
+      type: claude_local

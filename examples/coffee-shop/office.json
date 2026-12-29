@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "rooms": [
+    { "id": "front-office", "name": "Front office", "agents": ["Ada"] },
+    { "id": "content", "name": "Content", "agents": ["Theo", "Mia", "Nina"] },
+    { "id": "website", "name": "Website", "agents": ["Leo"] }
+  ],
+  "fallbackRoom": "Lobby",
+  "hideProcessAgents": true,
+  "orders": { "to": ["Ada"] },
+  "looks": { "Ada": "f", "Theo": "m", "Mia": "f", "Leo": "m", "Nina": "f" },
+  "forms": [
+    {
+      "id": "campaign",
+      "agent": "Ada",
+      "label": "New campaign",
+      "intro": "The more you fill in, the fewer questions come back.",
+      "title": "Campaign: {product}",
+      "fields": [
+        { "id": "what", "type": "section", "label": "What we are launching" },
+        { "id": "product", "type": "text", "label": "Product", "required": true, "hint": "The name customers will see." },
+        { "id": "date", "type": "date", "label": "Launch date", "required": true },
+        { "id": "price", "type": "money", "label": "Price", "required": true },
+        { "id": "pieces", "type": "multi", "label": "What do you need?", "required": true, "default": ["page", "newsletter", "banner"],
+          "options": [
+            { "value": "page", "label": "Product page" },
+            { "value": "newsletter", "label": "Newsletter" },
+            { "value": "banner", "label": "Shop banner" }
+          ] },
+        { "id": "offer", "type": "select", "label": "Launch offer", "default": "none",
+          "options": [
+            { "value": "none", "label": "No offer" },
+            { "value": "shipping", "label": "Free shipping" },
+            { "value": "discount", "label": "Discount" }
+          ] },
+        { "id": "minimum", "type": "money", "label": "Free shipping over", "required": true, "when": { "field": "offer", "is": ["shipping"] } },
+        { "id": "percent", "type": "number", "label": "Discount (%)", "min": 1, "max": 90, "required": true, "when": { "field": "offer", "is": ["discount"] } },
+        { "id": "how", "type": "section", "label": "How it should sound" },
+        { "id": "notes", "type": "textarea", "label": "Anything the writer should know?" }
+      ]
+    }
+  ],
+  "createAgent": true
+}

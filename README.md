@@ -1,220 +1,249 @@
-# Clipville
+<p align="center">
+  <img src="docs/images/en/banner.png" alt="Clipville: the office for your AI agents" width="860">
+</p>
 
-A pixel-art office for your [Paperclip](https://github.com/paperclipai/paperclip) agents. Each agent sits in a room,
-works when Paperclip runs it, and raises a hand when it is waiting for you. You answer, chat and hand out work without
-leaving the office.
+<p align="center">
+  <a href="#quickstart"><strong>Quickstart</strong></a> &middot;
+  <a href="docs/how-it-works.md"><strong>How it works</strong></a> &middot;
+  <a href="docs/create-your-office.md"><strong>Create your office</strong></a> &middot;
+  <a href="docs/README.md"><strong>Docs</strong></a> &middot;
+  <a href="https://github.com/paperclipai/paperclip"><strong>Paperclip</strong></a> &middot;
+  <a href="README.pt-BR.md"><strong>Português</strong></a>
+</p>
 
-Clipville is a Paperclip plugin. Its screen is the office of [Habblaud](https://github.com/marmottajr/habblaud) 1.0.3
-by Márcio Junior, wired to Paperclip data instead of local Claude Code sessions.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+  <a href="https://github.com/staux-dev/clipville/releases"><img src="https://img.shields.io/github/v/release/staux-dev/clipville" alt="Latest version"></a>
+  <a href="https://github.com/staux-dev/clipville/stargazers"><img src="https://img.shields.io/github/stars/staux-dev/clipville?style=flat" alt="Stars"></a>
+</p>
 
-By [>_ staux](https://staux.dev).
+<p align="center">
+  <a href="docs/tour.md"><img src="docs/images/en/office.gif" alt="An office in pixel art. Agents type at their desks, one of them raises a hand, and the person answers the question on the map" width="860"></a>
+  <br>
+  <a href="docs/tour.md"><strong>Watch the tour (70 seconds, no sound)</strong></a>
+</p>
 
-## What you get
+# Your AI agents get an office
 
-- **The office, full screen.** Rooms with your agents, who is working and on which task, who is waiting for a person
-  (hand raised) and who failed on the last run. An activity column follows what happens, and a "Social life" window
-  keeps the games the characters play apart from the work.
-- **Answer from the office.** Questions, confirmations and approval requests open in the agent panel. Approval pages
-  open in a sandboxed window, and "Approve" stays locked until you open them. A request belongs to the person who asked
-  for the task: only they get the card and the raised hand. Everyone else sees the agent as "Waiting for <name>".
-- **Chat and hand out work.** Talk to any agent, create a task for your coordinator, comment on open tasks, attach
-  files (or paste a screenshot) and follow the task in the same window, with a typing indicator while the agent runs.
-  Below the agent's status, the chat lists your open requests with that agent and where each one stands, including
-  which agent is working on which step.
-- **Message center.** The new replies counter in the top bar opens a list of everything you haven't read yet: chat
-  messages and replies on tasks you asked for. Each row shows who replied, where the task stands (completed, cancelled,
-  working now, waiting for you...), the request it is a step of, and how the reply starts. Open a reply next to the list,
-  or mark it as read without opening it, with undo. Nothing is deleted: it is the same per-person read mark Paperclip
-  sets when you open a task.
-- **Request forms.** A button in a coordinator's panel can open a form you define in the office configuration (key
-  `forms`, edited through Export and Import; `habblaud/form-format.js` checks it): fields, sections that show up
-  depending on the answers, and files. Sending it creates a task for that agent with the answers
-  in a JSON block. A form can also add the web addresses it asks for to a research agent's network allowlist.
-- **Plan usage in the top bar.** One card per Claude subscription account, with the 5-hour and weekly windows and when
-  each one resets. The numbers cover the whole account. They come from the latest run of an agent on that account
-  (Claude Code writes them in the run log) or, with the usage meter turned on (below), from a measurement every 5
-  minutes while someone has Clipville on screen; the newest number wins. Agents on a Codex subscription get a card
-  too, read from Paperclip's own usage reader. Cards keep a fixed size: when they don't all fit, arrows on each side
-  page through them. Two connections to the same subscription can be marked as one ("Same subscription as") and share
-  a card. Agents set to run on the requester's account show the account of the person each run was for.
-- **Who is in the office.** A row of faces next to the Paperclip button shows who has Clipville open right now, you
-  first. A greyed-out face means none of that person's Clipville tabs is visible.
-- **Configure the office from the screen.** Rooms, who sits where, the name and colour of each AI account, and the
-  name shown under each person's face. Only the company owner and admins can change it. Rename rooms right on the map.
-- **Characters.** Each agent gets a character built in Habblaud's editor (plus a wizard hat, helmet, hood, crown, long
-  beard, swept-back hair and a greying beard). Saved per company.
-- **"My day" and the timelapse.** Where the office's time went: work, time spent waiting for a person, runs and
-  errors, requests, tokens and cost (what was really charged, and what the runs would cost on API pricing), by hour,
-  room and account. The timelapse replays a whole day on the map. During a replay nothing that writes is available,
-  because the office on screen is from another moment.
-- **English and Brazilian Portuguese.**
+**If Paperclip is the _company_, Clipville is the _office_.**
 
-## How it works
+[Paperclip](https://github.com/paperclipai/paperclip) is an open source app that runs a team of AI agents: who they are, what each one is doing, what it costs and what needs your approval. Clipville is a plugin that turns that company into an office you can look at. Every agent has a desk, a room and a face.
 
-- The office page is a file of the plugin, served by Paperclip on its own origin. It reads the Paperclip API from the
-  browser **with the session of the person looking at it**. Anything it writes (answers, messages, tasks, comments)
-  goes out with that same session, so Paperclip's own permissions apply.
-- The plugin worker stores only two things, in the plugin state, per company: the office configuration and the
-  characters. It accepts writes only from a person who is `owner` or `admin` of the company, never from an agent.
-- Who has Clipville open lives only in the worker's memory. Each open screen checks in every 30 seconds, and each tab
-  counts on its own: a person shows up in colour if any of their tabs is visible. A tab that has not checked in for 90
-  seconds drops out, so a closed tab leaves the row within 2 minutes. Only active members of the company are accepted,
-  and nothing is written.
-- Plan usage is read in the browser, with the viewer's session, from the run log (the same route Paperclip's own run
-  page uses). Clipville reads at most the first and the last 64 KB of the log, keeps only the usage notice and drops
-  the rest right away.
-- The usage meter runs in the plugin worker. Its key is a company secret in Paperclip's secret store, and the plugin
-  config (`usageMeters`) only points to it. Every 5 minutes, and only while a member of the company has Clipville on
-  screen, the worker asks Paperclip for the key, runs `claude` with the smallest possible question (Haiku answers
-  "ok", with no tools and no history), with the key only in that process's environment and a temporary home folder
-  deleted right after, and keeps only the usage numbers, in memory. The numbers go out with the check-in answer, only
-  to members of the same company. The key is never written to a log, and never sent to the screen.
-- Codex cards are read in the browser, with the viewer's session, from Paperclip's usage reader
-  (`GET /api/companies/<company id>/ai-connections/<connection id>/usage`), at most every 5 minutes. It uses no quota.
-- If the external meter (the one before 0.10.0, below) is installed, the worker also reads its folder (at most every 10
-  seconds, small files only, each one checked).
-- The plugin stores no key in its own files or state: the meter's key stays encrypted in Paperclip's secret store, and
-  "Turn off" deletes it from there.
-- "My day" and the timelapse are rebuilt in the browser from Paperclip's run history (the last 1,000 runs, up to 30
-  days). Nothing is recorded.
-- A request form changes one thing outside the plugin, and only when it has address fields tied to an agent: the
-  browser adds those sites to that agent's `networkAllowlist` through the Paperclip API, with the sender's session, so
-  Paperclip's permissions decide. If that write fails, the task is created anyway, with a note saying so.
-- Every call to Paperclip has a time limit (25 seconds to read, 45 to send an answer, 5 minutes to upload a file), so
-  a request that never comes back can't leave a button stuck.
+What you see on the map is what is going on. An agent at the keyboard is running a task. A raised hand is a question waiting for you, and you answer it right there.
 
-## Requirements
+|  | Paperclip | Clipville |
+| --- | --- | --- |
+| **What&nbsp;it&nbsp;is** | The app that runs the company | A plugin that opens inside Paperclip |
+| **What&nbsp;it&nbsp;does** | Keeps the agents, the tasks, the budgets, the approvals and the history, and wakes each agent when there is work | Shows all of that as an office, and lets you answer, approve, chat and hand out work from the map |
+| **Works alone?** | Yes | No, it needs Paperclip |
 
-- Paperclip **2026.1117.0** (the version Clipville is tested on), with plugins enabled and an instance admin account.
-- Docker on the Paperclip host, to build.
-- Git, to fetch Habblaud 1.0.3.
-- For the usage meter: Claude Code (the `claude` program) on the Paperclip host, on the PATH of the Paperclip process
-  (or its full path in the plugin config, `claudeCommand`), and a Paperclip instance admin to turn it on.
+New to both? Read [How it works](docs/how-it-works.md). It takes five minutes.
 
-## Build and install
+## One request, from start to finish
 
-On the Paperclip host, as root:
+A coffee shop is launching a new blend. The owner writes one request, answers one question and approves one page. The agents do the rest.
+
+### 1. Ask
+
+<img align="right" width="540" src="docs/images/en/step-1.png" alt="The new task window, with the request: launch the winter blend">
+
+Write it in your own words. It becomes a task for the coordinator, the agent who talks to you.
+
+<br clear="both">
+
+### 2. Answer
+
+<img align="right" width="540" src="docs/images/en/step-2.png" alt="The coordinator with a raised hand, next to a card with the question and three options">
+
+Something only you know? The coordinator raises a hand and waits. You pick an option and the work goes on.
+
+<br clear="both">
+
+### 3. Watch
+
+<img align="right" width="540" src="docs/images/en/step-3.png" alt="The writer and the designer at their desks, each one working on a step of the request">
+
+The coordinator splits the work. Each agent does one part and passes it on, up to the reviewer.
+
+<br clear="both">
+
+### 4. Approve
+
+<img align="right" width="540" src="docs/images/en/step-4.png" alt="The approval card, with the page already seen and the Approve button lit">
+
+You open the page the way it will go live. Only then the Approve button lights up.
+
+<br clear="both">
+
+### 5. Done
+
+<img align="right" width="540" src="docs/images/en/step-5.png" alt="The message center, with the coordinator's final reply and the link to the page">
+
+The answer comes back to your message center, with the link.
+
+<br clear="both">
+
+## What the office gives you
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/images/en/f-hand.png" alt="An agent with a raised hand"><br><strong>A raised hand</strong><br>You see who needs you. One click in the top bar takes you to the desk.</td>
+    <td width="33%" valign="top"><img src="docs/images/en/f-approve.png" alt="The Approve button, still off, and the button to see the page"><br><strong>Approve with your eyes open</strong><br>The page opens inside the request. No page seen, no Approve button.</td>
+    <td width="33%" valign="top"><img src="docs/images/en/f-inbox.png" alt="The list of new replies"><br><strong>Message center</strong><br>Everything you haven't read yet, with where each request stands.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/en/f-day.png" alt="The My day panel, with the time spent waiting and working"><br><strong>My day</strong><br>Where the time went, and how long your agents waited for you.</td>
+    <td valign="top"><img src="docs/images/en/f-lapse.png" alt="The timelapse controls over the map"><br><strong>Timelapse</strong><br>Replay a whole day on the map, up to 600 times faster.</td>
+    <td valign="top"><img src="docs/images/en/f-usage.png" alt="A card with the use of the subscription"><br><strong>Plan usage</strong><br>How much of your Claude or Codex plan is used, and when it resets.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/en/f-form.png" alt="A request form"><br><strong>Request forms</strong><br>Turn the request you always make into a button with the right questions.</td>
+    <td valign="top"><img src="docs/images/en/f-char.png" alt="The character editor"><br><strong>Faces</strong><br>Draw each agent in the character editor: hair, clothes, even a wizard hat.</td>
+    <td valign="top"><img src="docs/images/en/f-people.png" alt="The faces of two people in the top bar"><br><strong>More than one person</strong><br>See who else is in. What each person asked for stays with that person.</td>
+  </tr>
+</table>
+
+## Your office, your rooms
+
+There is no fixed layout. You decide which rooms exist, who sits where, and each agent's name, job and face. These are three companies we made up for this page:
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/images/en/office-shop.png" alt="Office map with five rooms"><br><strong>A coffee shop</strong><br>Ten agents: content, website, customer care and accounts.</td>
+    <td width="33%" valign="top"><img src="docs/images/en/office-channel.png" alt="Office map with three rooms"><br><strong>A video channel</strong><br>Five agents: script, editing and production.</td>
+    <td width="33%" valign="top"><img src="docs/images/en/office-studio.png" alt="Office map with five rooms"><br><strong>A software studio</strong><br>Nine agents: planning, frontend, backend, quality and docs.</td>
+  </tr>
+</table>
+
+Want to build yours? [Create your office](docs/create-your-office.md) goes from the first agent to the first approved task.
+
+## Same company, two screens
+
+| You want to know | In Paperclip | In Clipville |
+| --- | --- | --- |
+| Who needs me? | The inbox and the task page | The raised hand on the map |
+| What is everyone doing? | The task list and the dashboard | Look at the office |
+| Can this go live? | The approval request and its files | The page opens inside the request |
+| Where did the day go? | Runs and costs | My day and the timelapse |
+| New agent, budget, permission | Right there | Stays in Paperclip, one click away |
+
+## Under the hood
+
+```text
+  ┌──────────────────────── your browser ────────────────────────┐
+  │  Clipville, the office                                       │
+  │  Uses your own Paperclip sign-in: it can do what you can do  │
+  └──────────────────────────────┬───────────────────────────────┘
+                                 │
+  ┌──────────────────────────────▼───────────────────────────────┐
+  │  Paperclip, the company                                      │
+  │  Agents, tasks, approvals, budgets, history                  │
+  │  Clipville plugin: keeps only the rooms and the characters   │
+  └───────┬──────────────────────┬───────────────────────┬───────┘
+          │                      │                       │
+  ┌───────▼───────┐      ┌───────▼───────┐       ┌───────▼───────┐
+  │  Claude Code  │      │     Codex     │       │ other agents  │
+  └───────────────┘      └───────────────┘       └───────────────┘
+      Paperclip wakes each agent when there is work for it
+```
+
+- **Your data stays where it is.** Clipville reads Paperclip and stores only the office layout and the characters, inside Paperclip itself.
+- **Same permissions.** Whatever you do on the map goes out in your name, and Paperclip decides whether you can.
+- **No AI inside.** Drawing the office spends no tokens. Only your agents do, and the ping-pong matches don't count.
+
+## Quickstart
+
+You need Node.js 24.11 or newer, Git and Docker (used only to build). Tested on Linux. The same commands should work on macOS and on Windows with WSL2, but we have not tried them there yet.
+
+**1. Start Paperclip.** Skip this if you already have it.
 
 ```bash
-# 1. Habblaud 1.0.3 and its Docker image (Node 24), used only to compile
-git clone https://github.com/marmottajr/habblaud.git /opt/habblaud
-cd /opt/habblaud && git checkout v1.0.3 && docker build -t habblaud:local .
-
-# 2. Clipville
-git clone https://github.com/staux-dev/clipville.git /root/clipville/src
-CV_PAPERCLIP_MODULES=/path/to/paperclip/node_modules bash /root/clipville/src/build.sh
+umask 022   # on Ubuntu, the Paperclip installer needs this
+npx --yes paperclipai@latest install --yes
+paperclipai onboard --yes
 ```
 
-`CV_PAPERCLIP_MODULES` is the `node_modules` folder of your Paperclip install, the one that contains
-`@paperclipai/plugin-sdk`. The build applies one patch to Habblaud, copies Clipville's own files, runs the tests,
-compiles in a container (package install scripts are not run) and publishes the plugin to `/opt/clipville`. The
-previous build is kept in `/opt/clipville.anterior`. Every path can be changed; see the top of `build.sh`. With
-`CV_SO_MONTAR=1` it only builds, into `/root/clipville/out`, without publishing.
+Keep that terminal open and go to `http://localhost:3100` in the browser. Paperclip asks for the name of your company and of your first agent.
 
-Then install it in Paperclip, as an instance admin:
+**2. Build Clipville.** In another terminal:
 
-```
-POST /api/plugins/install
-{"packageName": "/opt/clipville", "isLocalPath": true}
+```bash
+git clone https://github.com/staux-dev/clipville.git
+cd clipville
+CV_SO_MONTAR=1 CV_IMAGE=node:24-alpine CV_WORKDIR="$HOME/.clipville" \
+  CV_PAPERCLIP_MODULES="$HOME/.paperclip/cli/current/node_modules" bash build.sh
 ```
 
-Open it from the **Clipville** button in Paperclip's top bar, or at `/<COMPANY-PREFIX>/clipville`. Then open the gear,
-"Configure office…", to create your rooms and name your AI accounts.
+**3. Install it in Paperclip.**
 
-### Updating
+```bash
+paperclipai plugin install "$HOME/.clipville/out" --local
+```
 
-- If `plugin/manifest.js` did not change, rebuilding is enough: the new screen loads on the next page refresh.
-- If the manifest changed (version or permissions), Paperclip has to read the plugin again. With **no agent running**,
-  uninstall it **without** `purge` (`DELETE /api/plugins/<plugin id>`) and install it again as above. The plugin id,
-  the address and the stored configuration and characters stay.
-- **Do not use `POST /api/plugins/<id>/upgrade`.** Paperclip 2026.1117.0 refuses an update that asks for a new
-  permission, and the attempt also disables the plugin.
-- 0.10.0 asks for a new permission (`secrets.read-ref`, for the usage meter), so updating from an earlier version
-  needs the reinstall above.
+Refresh Paperclip and click **Clipville** at the top of the page. Installing on a server for your team? See [Install](docs/install.md).
 
-### The usage meter
+## Docs
 
-Without it, a Claude plan usage card only changes when an agent runs, so what you use in Claude Code on your computer
-or on claude.ai shows up only after the next agent run. With it, the card shows the usage of right now. Only a
-Paperclip instance admin can turn it on, change its key or turn it off; other members see whether it is on.
+| Page | What you find there |
+| --- | --- |
+| [How it works](docs/how-it-works.md) | Paperclip and Clipville explained piece by piece: agent, task, run, approval |
+| [Install](docs/install.md) | On your computer or on a server, updating, removing and fixing what went wrong |
+| [Create your office](docs/create-your-office.md) | From the first agent to the first approved task, with instructions you can copy |
+| [Use the office](docs/use-the-office.md) | Every button of the screen, the shortcuts and the phone |
+| [Reference](docs/reference.md) | Configuration file, request forms, approval pages, usage meter and security |
 
-1. On your computer, run `claude setup-token`, sign in with the subscription's account and copy the key shown at the
-   end (a single line starting with `sk-ant-`). The key is inference-only and lasts one year; you can revoke it in
-   your Claude account settings.
-2. In Clipville, open the gear, then "Configure office…", tab "AI accounts". Under the account, in "Usage meter",
-   click "Turn on the meter…", paste the key and click "Save and turn on". It saves right away.
+## FAQ
 
-The first measurement arrives within a minute while someone has Clipville on screen. Each measurement is a real (tiny)
-request, so it uses a little of the account's 5-hour window; that is why the meter only runs while someone is looking.
-When you open Clipville after a while with nobody looking, the card shows the last number, with its age, for about
-half a minute, until the new measurement arrives. "Change the key…" stores the new key before deleting the old one;
-"Turn off" deletes the key. If a measurement fails (revoked key, no Claude Code on the host, Anthropic down), the
-"Usage meter" block and the card's tooltip say why.
+<details>
+<summary><strong>Do the agents run inside Clipville?</strong></summary>
+<br>
+No. Paperclip runs them, on the machine where it is installed. You can close Clipville and the work goes on.
+</details>
 
-### Optional: the external meter (before 0.10.0)
+<details>
+<summary><strong>Which agents can I use?</strong></summary>
+<br>
+Any agent Paperclip can run, such as Claude Code, Codex, Gemini CLI or Cursor. The plan usage card exists for Claude and Codex subscriptions.
+</details>
 
-Since 0.10.0 you don't need it: the usage meter above replaces it. It still works, for installs that want a
-measurement all day, whether or not anyone is looking; if both are on, the newest number wins. The external meter
-(`meter/meter.mjs`, no AI, no packages) asks Claude Code
-the smallest possible question every 5 minutes (Haiku answers "ok", with no tools and no history) using the account's
-subscription token, and reads the usage notice that comes back with the answer: how much of the 5-hour and weekly
-windows the whole account has used, and when each resets. It writes only those numbers, one small file per account,
-to `/var/lib/clipville-usage`, and the Clipville worker passes them on to the screen. Each measurement uses a little of
-the account's own 5-hour window, because it is a real (tiny) request.
+<details>
+<summary><strong>Does it spend tokens?</strong></summary>
+<br>
+The office doesn't. Your agents do: each task, answer or chat message wakes an agent. There is one optional piece that asks a model something, the usage meter, and it is off until you turn it on.
+</details>
 
-On the Paperclip host, as root:
+<details>
+<summary><strong>Can my team use it?</strong></summary>
+<br>
+Yes. Each person signs in to Paperclip with their own account. Everyone sees the whole office, but a question goes to the person who asked for the task, and each chat belongs to whoever started it.
+</details>
 
-1. Create a user just for the meter, with no login, and a home folder (the unit files use `medidor` and
-   `/var/lib/medidor`; change both if you pick another name).
-2. As that user, run `claude setup-token` (inside tmux, because it asks you to paste a code), open the link with the
-   subscription's account and paste the code. Save the token it prints to `/var/lib/medidor/chave`, mode 600, owned by
-   the meter user, and nowhere else. The token is inference-only and lasts one year; you can revoke it in your Claude
-   account settings.
-3. Create `/var/lib/clipville-usage`, owned by the meter user, mode 755 (the Clipville worker only reads it).
-4. Copy `meter/meter.mjs` to `/usr/local/lib/clipville-meter/meter.mjs` (owned by root, mode 644).
-5. Copy `meter/clipville-meter.env.example` to `/etc/clipville-meter.env` and fill in your company id and the id of the
-   AI connection that uses the subscription (`GET /api/companies/<company id>/ai-connections`, the one with
-   `"method": "subscription"`).
-6. Copy `meter/clipville-meter.service` and `meter/clipville-meter.timer` to `/etc/systemd/system/` and run
-   `systemctl daemon-reload && systemctl enable --now clipville-meter.timer`.
+<details>
+<summary><strong>Does it work on the phone?</strong></summary>
+<br>
+Yes, in the browser. You can answer, approve and chat from there.
+</details>
 
-Check it with `journalctl -u clipville-meter.service -n 5 -o cat`: each measurement writes a line such as
-"medidor: 5 h 39%, semana 33% (4995 ms).". If a measurement fails (expired or revoked token, service down), the last
-file stays, the card greys out after 30 minutes, and the next agent run takes over. To turn it off, run
-`systemctl disable --now clipville-meter.timer` and delete the file in `/var/lib/clipville-usage`.
+<details>
+<summary><strong>Are the companies in the pictures real?</strong></summary>
+<br>
+No. The screens are the real product running on a real Paperclip, but the companies are made up and their agents follow a script, so that nobody's work shows up here.
+</details>
 
-## Things to know
+<details>
+<summary><strong>Is it an official Paperclip product?</strong></summary>
+<br>
+No. Clipville is an independent open source project by <a href="https://staux.dev">Staux</a>, a software company in Brazil.
+</details>
 
-- `/_plugins/clipville/ui/...` returns a 500 in Paperclip 2026.1117.0: the address needs the plugin id. The entry
-  page and the toolbar button look it up by themselves.
-- In Paperclip's "Streamlined UI" the left menu does not show plugin items, which is why the entry point is the
-  top-bar button.
-- Paperclip's plugin bridge also accepts agent API keys. Clipville's worker refuses agents, but if your agents can
-  reach the Paperclip API, consider blocking non-GET requests to `/api/plugins` for them, as any other plugin you
-  install may not.
-- Without the usage meter, a Claude plan usage card has numbers only after an agent on that account has run, and it
-  changes when an agent runs. API key accounts have no 5-hour or weekly window, so they get no card.
-- The usage meter asks for its own key because it can't use the one Paperclip already keeps for the AI connection:
-  that one is a personal secret, and Paperclip hands a plugin only company secrets. Paperclip's usage reader doesn't
-  help for Claude either: it answers "permission denied" for a subscription connected with a `setup-token` key.
-- The Codex card shows up once an agent runs on a Codex subscription. So far it has been tested with simulated data
-  only.
-- In Paperclip, a personal AI connection is visible only to its owner. Other members still get its card: Clipville
-  takes the connection from the agents that use it, with the name set in "Configure office…" and the same numbers.
-- On Windows, Chrome also reports a minimized window, or one fully covered by another window, as hidden: that person's
-  face greys out until they come back to it.
-- Someone who only has Paperclip open, and not Clipville, does not show up in the row of faces: Paperclip does not
-  track who is online.
-- A person's face is drawn from their user id. To give someone a specific face, store a character under the key
-  `user:<user id>` (it goes through Export and Import with the agents' characters). There is no face editor for people
-  yet.
-- Some Habblaud features do not apply here and are hidden: Claude Code session history, deliveries, subagent counter,
-  terminal and demo mode.
-- Code comments are in Brazilian Portuguese.
+## Contributing
 
-## Credits and license
+Found a bug or have an idea? [Open an issue](https://github.com/staux-dev/clipville/issues), in English or Portuguese. The code comments are in Brazilian Portuguese; [Reference](docs/reference.md#development) shows how the code is organized.
 
-Clipville is released under the MIT License (see `LICENSE`), © 2026 Staux Dev.
+## License and credits
 
-It is built on Habblaud 1.0.3, © 2026 Márcio Junior, MIT License, and bundles the Paperclip plugin SDK, © Paperclip
-AI, MIT License. Both license texts ship inside the built package. Details in `NOTICE.md`.
+MIT, © 2026 Staux Dev. See [LICENSE](LICENSE).
+
+The office itself, with its rooms, furniture and characters, is [Habblaud](https://github.com/marmottajr/habblaud) 1.0.3, by Márcio Junior, also MIT. Clipville wires it to [Paperclip](https://github.com/paperclipai/paperclip), by Paperclip AI, MIT too. Details in [NOTICE.md](NOTICE.md).
+
+<p align="center"><sub>Built by <a href="https://staux.dev">Staux</a> for people who want to see their agents work.</sub></p>
