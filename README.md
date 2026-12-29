@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://clipville.dev/"><strong>Website</strong></a> &middot;
   <a href="#quickstart"><strong>Quickstart</strong></a> &middot;
   <a href="docs/how-it-works.md"><strong>How it works</strong></a> &middot;
   <a href="docs/create-your-office.md"><strong>Create your office</strong></a> &middot;
