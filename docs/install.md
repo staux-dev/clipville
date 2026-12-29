@@ -13,7 +13,7 @@ Clipville is a folder that Paperclip loads as a plugin. You build the folder onc
 
 ## What you need
 
-| | |
+| You need | What for |
 | --- | --- |
 | **Linux, macOS or Windows with WSL2** | Where Paperclip runs. We tested these steps on Linux |
 | **Node.js 24.11 or newer** | Runs Paperclip |

@@ -32,7 +32,7 @@ The colored square next to the name tells which AI account that agent uses.
 
 <p align="center"><img src="images/en/topbar.png" alt="The top bar, with each item numbered from 1 to 16" width="765"></p>
 
-| | | | |
+| No. | What it is | No. | What it is |
 | --- | --- | --- | --- |
 | **1** | List of rooms and agents | **9** | My day |
 | **2** | Agents in the office | **10** | New agent (opens Paperclip) |

@@ -32,7 +32,7 @@ O quadradinho colorido ao lado do nome diz qual conta de IA o agente usa.
 
 <p align="center"><img src="../images/pt-BR/topbar.png" alt="A barra de cima, com os itens numerados de 1 a 16" width="750"></p>
 
-| | | | |
+| Nº | O que é | Nº | O que é |
 | --- | --- | --- | --- |
 | **1** | Lista de salas e agentes | **9** | Meu dia |
 | **2** | Agentes no escritório | **10** | Novo agente (abre o Paperclip) |

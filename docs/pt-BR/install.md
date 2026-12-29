@@ -13,7 +13,7 @@ O Clipville é uma pasta que o Paperclip carrega como extensão. Você monta a p
 
 ## O que você precisa
 
-| | |
+| Você precisa de | Para quê |
 | --- | --- |
 | **Linux, macOS ou Windows com WSL2** | É onde o Paperclip roda. Estes passos foram testados no Linux |
 | **Node.js 24.11 ou mais novo** | Roda o Paperclip |
