@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "rooms": [
+    { "id": "coordenacao", "name": "Coordenação", "agents": ["Ada"] },
+    { "id": "conteudo", "name": "Conteúdo", "agents": ["Theo", "Mia", "Nina"] },
+    { "id": "site", "name": "Site", "agents": ["Leo"] }
+  ],
+  "fallbackRoom": "Sala geral",
+  "hideProcessAgents": true,
+  "orders": { "to": ["Ada"] },
+  "looks": { "Ada": "f", "Theo": "m", "Mia": "f", "Leo": "m", "Nina": "f" },
+  "forms": [
+    {
+      "id": "campanha",
+      "agent": "Ada",
+      "label": "Nova campanha",
+      "intro": "Quanto mais você preencher, menos perguntas voltam.",
+      "title": "Campanha: {produto}",
+      "fields": [
+        { "id": "o_que", "type": "section", "label": "O que vamos lançar" },
+        { "id": "produto", "type": "text", "label": "Produto", "required": true, "hint": "O nome que o cliente vai ver." },
+        { "id": "data", "type": "date", "label": "Data do lançamento", "required": true },
+        { "id": "preco", "type": "money", "label": "Preço", "required": true },
+        { "id": "pecas", "type": "multi", "label": "Do que você precisa?", "required": true, "default": ["pagina", "email", "banner"],
+          "options": [
+            { "value": "pagina", "label": "Página do produto" },
+            { "value": "email", "label": "E-mail" },
+            { "value": "banner", "label": "Banner da loja" }
+          ] },
+        { "id": "oferta", "type": "select", "label": "Oferta de lançamento", "default": "nenhuma",
+          "options": [
+            { "value": "nenhuma", "label": "Sem oferta" },
+            { "value": "frete", "label": "Frete grátis" },
+            { "value": "desconto", "label": "Desconto" }
+          ] },
+        { "id": "minimo", "type": "money", "label": "Frete grátis acima de", "required": true, "when": { "field": "oferta", "is": ["frete"] } },
+        { "id": "percentual", "type": "number", "label": "Desconto (%)", "min": 1, "max": 90, "required": true, "when": { "field": "oferta", "is": ["desconto"] } },
+        { "id": "jeito", "type": "section", "label": "O jeito do texto" },
+        { "id": "notas", "type": "textarea", "label": "Algo que quem escreve precisa saber?" }
+      ]
+    }
+  ],
+  "createAgent": true
+}
