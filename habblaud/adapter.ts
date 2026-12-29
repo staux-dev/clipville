@@ -20,6 +20,8 @@
 // Desde a 0.9.0, o cartão de uso do plano de cada conta de assinatura do Claude (tirado do registro da rodada mais
 // recente, seção "uso do plano") e quem está com o Clipville aberto (o aviso de presença ao processo de fundo, seção
 // "quem está no Clipville").
+// Desde a 0.13.0, a central de mensagens (inbox.ts): cada resposta não lida vai para a tela com o que diz de que pedido
+// ela é e como ele está, e dá para marcar como lida sem abrir (seção "central de mensagens", perto do fim).
 // Qualquer outro endereço (as imagens, o manifest das artes) segue para o fetch de verdade.
 //
 // Créditos: Habblaud (c) 2026 Márcio Junior, licença MIT. Paperclip (c) Paperclip AI, licença MIT. Clipville, by Staux.
@@ -40,12 +42,12 @@ import type {
   RoomInfo,
   TaskItem,
 } from '../../../shared/types';
-import type { ClipvilleAgentExtra, ClipvilleCard, ClipvilleQuestion, ClipvilleRequest, ClipvilleTokens } from '../../../shared/clipville-types';
+import type { ClipvilleAgentExtra, ClipvilleCard, ClipvilleQuestion, ClipvilleRequest, ClipvilleTaskReply, ClipvilleTokens } from '../../../shared/clipville-types';
 import { hash32 } from '../../../shared/hash';
 import { addDays, canonicalTimeZone, dayKeyOf, dayRange, isValidTimeZone, parseDayKey, RETENTION_DAYS, systemTimeZone } from '../../../shared/daystats';
 import { buildDay, buildTimeline, listDays, type HAgent, type HistoryInput, type HRun, type HTask, type HWait } from './history';
 import { tr } from '../../../shared/i18n';
-import { CHAT_LIMIT, CHAT_TEXT_MAX, FILE_BYTES_MAX, FILES_MAX, fileType, taskTitle, withFileLinks, type ChatMessage, type OutgoingFile } from './chat-model';
+import { CHAT_LIMIT, CHAT_TEXT_MAX, FILE_BYTES_MAX, FILES_MAX, fileType, pcTime, taskTitle, withFileLinks, type ChatMessage, type OutgoingFile } from './chat-model';
 import { cleanConfig, cleanText, DEFAULT_CONFIG, DEFAULT_FALLBACK, LIMITS, sameName, type OfficeConfig } from './office-format.js';
 import { FORM_LIMITS, siteHosts, type OfficeForm } from './form-format.js';
 import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, readCharacters, type StoredCharacter } from './character-format.js';
@@ -94,7 +96,7 @@ const STATS_AGAIN_MS = 30_000;
 const RUNS_MAX = 1000;
 const FEED_FIRST = 40;
 const RECENT_MAX = 30;
-const VERSION = 'Clipville 0.12.1';
+const VERSION = 'Clipville 0.13.0';
 /** Tamanho máximo de uma resposta escrita e de uma nota (o Paperclip aceita mais; aqui é contra colar algo por engano). */
 const ANSWER_MAX = 20_000;
 const NOTE_MAX = 4_000;
@@ -207,6 +209,8 @@ interface PcComment {
   authorAgentId?: string;
   authorType?: string;
   origin?: string;
+  /** "system_notice": aviso do próprio Paperclip, que não conta como mensagem por ler. */
+  presentation?: { kind?: string } | null;
   conversationSessionGeneration?: number | null;
   deletedAt?: string | null;
   metadata?: { chatMessage?: { sourceTaskIdentifier?: string } };
@@ -561,8 +565,56 @@ let unreadTasks: PcIssue[] = [];
 let openTaskId = '';
 /** A resposta de cada tarefa que já deu aviso (o id da tarefa e a hora do comentário), para não avisar duas vezes. */
 const taskSeen = new Map<string, string>();
-/** Marcas de leitura que falharam (tarefa e hora da resposta): não tenta de novo a cada leitura da janela. */
+/** Respostas que a janela já marcou ou tentou marcar como lidas (tarefa e hora da resposta): uma tentativa para cada uma. */
 const taskReadTried = new Set<string>();
+/** A hora da última mensagem que a janela mostrou de cada tarefa (ver `markShown`). */
+const taskShown = new Map<string, string>();
+/** Quando começou a última leitura completa que trouxe as duas listas do "por ler" (a das tarefas e a das conversas). */
+let unreadAt = 0;
+/**
+ * O que esta tela marcou como lido ou, no "Desfazer" da central de mensagens, devolveu a não lido (0.13.0), pelo id da
+ * tarefa ou da conversa no Paperclip. A leitura que está no ar pode ter saído antes da marca e trazer a lista do jeito de
+ * antes: vale a marca até o retrato sair de uma leitura completa que começou depois de o Paperclip confirmar (`doneAt`).
+ */
+interface ReadMark {
+  read: boolean;
+  /** Lida até a resposta desta hora (ms): uma resposta mais nova aparece como sempre. */
+  at: number;
+  doneAt?: number;
+  /** Devolvida a não lida: a tarefa, ou quantas mensagens da conversa estavam por ler, para voltar à lista na hora. */
+  issue?: PcIssue;
+  count?: number;
+}
+const readMarks = new Map<string, ReadMark>();
+/** Conversas que o "Desfazer" devolveu à lista: voltar para ela não é resposta nova, e não dá aviso. */
+const quietChats = new Set<string>();
+
+/** Esta tela já marcou como lida a resposta desta hora. */
+function markedRead(id: string, replyAt: string | null | undefined): boolean {
+  const mark = readMarks.get(id);
+  return !!mark?.read && pcTime(replyAt) <= mark.at;
+}
+
+/** O Paperclip não guardou a marca: ela sai, a menos que outra já tenha entrado no lugar dela. */
+function dropMark(id: string, mark: ReadMark): void {
+  if (readMarks.get(id) === mark) readMarks.delete(id);
+}
+
+/** Devolve à lista, na memória, uma resposta que o "Desfazer" tirou das lidas. */
+function restoreUnread(id: string, mark: ReadMark): void {
+  const { issue, count } = mark;
+  if (issue && !unreadTasks.some((i) => i.id === id)) unreadTasks = [...unreadTasks, issue];
+  if (!count) return;
+  for (const chat of myChats.values()) if (chat.id === id && !chat.unreadMessageCount) chat.unreadMessageCount = count;
+}
+
+/** Antes de montar o retrato: caem as marcas que a última leitura completa já traz, e as outras continuam valendo. */
+function settleReadMarks(): void {
+  for (const [id, mark] of readMarks) {
+    if (mark.doneAt !== undefined && mark.doneAt <= unreadAt) readMarks.delete(id);
+    else if (!mark.read) restoreUnread(id, mark);
+  }
+}
 /** Tarefas já buscadas uma a uma (não busca de novo se falhou). */
 const issueTried = new Set<string>();
 const needIssue = (id: string | null | undefined): boolean => {
@@ -741,13 +793,18 @@ async function refresh(): Promise<void> {
     for (const i of openIssues) rememberIssue(i);
     if (Array.isArray(unread)) {
       unreadTasks = unread.filter(isTaskReply);
-      for (const i of unreadTasks) rememberIssue(i);
+      for (const i of unreadTasks) {
+        rememberIssue(i);
+        void markShown(i);
+      }
     }
     if (chatOff) myChats.clear();
     if (Array.isArray(chats)) {
       myChats = new Map(chats.filter((i) => me && i.conversationUserId === me).map((i) => [i.conversationAgentId, i]));
       for (const i of myChats.values()) rememberIssue(i);
     }
+    // Se uma das duas listas não veio, valem as de antes, e as marcas de leitura desta tela também.
+    if (Array.isArray(unread) && (chatOff || Array.isArray(chats))) unreadAt = now;
     approvals = (Array.isArray(appr) ? appr : []).filter((a) => a.status === 'pending');
     for (const a of approvals) if (a.requestedByAgentId) approvalOwner.set(a.id, a.requestedByAgentId);
     // Cartões (perguntas e pedidos de confirmação) só existem dentro das tarefas abertas. A lista traz também os já
@@ -1329,30 +1386,55 @@ async function trackRequests(now: number): Promise<void> {
 
 const REQUEST_ORDER: Record<ClipvilleRequest['state'], number> = { waiting: 0, step: 1, self: 2, queued: 3, done: 4, cancelled: 5, open: 6 };
 
+/** Como uma tarefa aberta anda agora, contando as etapas dela: quem trabalha, quem está na fila ou quem espera a pessoa. */
+function progressOf(p: PcIssue, kids: Map<string, string[]>, now: number): ClipvilleRequest {
+  const nameOf = (id: string): string => agents.find((x) => x.id === id)?.name ?? '';
+  const family = familyOf(p.id, kids);
+  const item: ClipvilleRequest = { id: p.id, ref: p.identifier, title: p.title, state: 'open', at: ms(p.updatedAt, now) };
+  const card = interactions.find((it) => family.has(it.issueId) && it.createdByAgentId)
+    ?? approvals.find((ap) => ap.requestedByAgentId && (approvalIssues.get(ap.id) ?? []).some((i) => family.has(i.id)));
+  const running = runs.filter((r) => r.status === 'running' && r.issueId && family.has(r.issueId)).sort((x, y) => ms(y.startedAt ?? y.createdAt) - ms(x.startedAt ?? x.createdAt))[0];
+  const queued = runs.find((r) => r.status === 'queued' && r.issueId && family.has(r.issueId));
+  if (card) {
+    const by = 'requestedByAgentId' in card ? card.requestedByAgentId : card.createdByAgentId;
+    const issueId = 'issueId' in card ? card.issueId : '';
+    Object.assign(item, { state: 'waiting', who: nameOf(by ?? ''), ...(issueId && issueId !== p.id ? { stepRef: refOf(issueId) } : {}), at: ms(card.createdAt, now) });
+  } else if (running) {
+    const step = running.issueId !== p.id;
+    Object.assign(item, { state: step ? 'step' : 'self', who: nameOf(running.agentId), ...(step ? { stepRef: refOf(running.issueId) } : {}), at: ms(running.startedAt ?? running.createdAt, now) });
+  } else if (queued) {
+    const step = queued.issueId !== p.id;
+    Object.assign(item, { state: 'queued', who: nameOf(queued.agentId), ...(step ? { stepRef: refOf(queued.issueId) } : {}), at: ms(queued.createdAt, now) });
+  }
+  return item;
+}
+
+/** Uma tarefa com resposta não lida, com o que a central de mensagens diz dela (0.13.0). */
+function taskReplyOf(i: PcIssue, kids: Map<string, string[]>, now: number): ClipvilleTaskReply {
+  const closed = closedIssue(i);
+  const closedAt = closed ? i.completedAt ?? i.cancelledAt : undefined;
+  const parentRef = parentRefOf(i.id);
+  const progress = closed ? undefined : progressOf(i, kids, now);
+  return {
+    id: i.id,
+    ref: i.identifier,
+    label: refLabel(i.id, i.identifier),
+    at: i.lastExternalCommentAt ?? '',
+    title: i.title ?? '',
+    status: i.status,
+    statusLabel: statusLabel(i.status),
+    ...(i.createdAt ? { createdAt: i.createdAt } : {}),
+    ...(closedAt ? { closedAt } : {}),
+    ...(parentRef ? { parent: { ref: parentRef, title: titleOf(parentIdOf(i)) } } : {}),
+    ...(progress && progress.state !== 'open' ? { progress } : {}),
+  };
+}
+
 /** Os pedidos de quem abriu a tela que estão com este agente, e como cada um anda agora. */
 function requestsOf(agentId: string, kids: Map<string, string[]>, now: number): ClipvilleRequest[] {
   const out: ClipvilleRequest[] = [];
-  const nameOf = (id: string): string => agents.find((x) => x.id === id)?.name ?? '';
   for (const p of openIssues) {
-    if (p.assigneeAgentId !== agentId || !isMyRequest(p)) continue;
-    const family = familyOf(p.id, kids);
-    const item: ClipvilleRequest = { id: p.id, ref: p.identifier, title: p.title, state: 'open', at: ms(p.updatedAt, now) };
-    const card = interactions.find((it) => family.has(it.issueId) && it.createdByAgentId)
-      ?? approvals.find((ap) => ap.requestedByAgentId && (approvalIssues.get(ap.id) ?? []).some((i) => family.has(i.id)));
-    const running = runs.filter((r) => r.status === 'running' && r.issueId && family.has(r.issueId)).sort((x, y) => ms(y.startedAt ?? y.createdAt) - ms(x.startedAt ?? x.createdAt))[0];
-    const queued = runs.find((r) => r.status === 'queued' && r.issueId && family.has(r.issueId));
-    if (card) {
-      const by = 'requestedByAgentId' in card ? card.requestedByAgentId : card.createdByAgentId;
-      const issueId = 'issueId' in card ? card.issueId : '';
-      Object.assign(item, { state: 'waiting', who: nameOf(by ?? ''), ...(issueId && issueId !== p.id ? { stepRef: refOf(issueId) } : {}), at: ms(card.createdAt, now) });
-    } else if (running) {
-      const step = running.issueId !== p.id;
-      Object.assign(item, { state: step ? 'step' : 'self', who: nameOf(running.agentId), ...(step ? { stepRef: refOf(running.issueId) } : {}), at: ms(running.startedAt ?? running.createdAt, now) });
-    } else if (queued) {
-      const step = queued.issueId !== p.id;
-      Object.assign(item, { state: 'queued', who: nameOf(queued.agentId), ...(step ? { stepRef: refOf(queued.issueId) } : {}), at: ms(queued.createdAt, now) });
-    }
-    out.push(item);
+    if (p.assigneeAgentId === agentId && isMyRequest(p)) out.push(progressOf(p, kids, now));
   }
   for (const [id, c] of requestClosed) {
     if (c.agentId === agentId && now - c.at <= REQUEST_CLOSED_MS) out.push({ id, ref: c.ref, title: c.title, state: c.state, at: c.at });
@@ -1904,6 +1986,7 @@ interface Built {
 }
 
 function build(now: number): Built {
+  settleReadMarks();
   const list = visibleAgents();
   const live = new Map<string, PcRun>();
   for (const r of runs) {
@@ -1966,10 +2049,10 @@ function build(now: number): Built {
     const chat = myChats.get(a.id);
     const chatRun = chat ? chatRuns.get(chat.id) : undefined;
     const chatWait = chatWaits.get(a.id);
-    if (chat) extra.chat = { unread: chat.unreadMessageCount ?? 0, issueRef: chat.identifier, lastExternalAt: chat.lastExternalCommentAt ?? undefined };
+    if (chat) extra.chat = { unread: markedRead(chat.id, chat.lastExternalCommentAt) ? 0 : chat.unreadMessageCount ?? 0, issueRef: chat.identifier, lastExternalAt: chat.lastExternalCommentAt ?? undefined };
     // A tarefa à vista na janela não conta: a janela a marca como lida.
-    const replies = unreadTasks.filter((i) => i.assigneeAgentId === a.id && i.id !== openTaskId);
-    if (replies.length) extra.taskReplies = replies.map((i) => ({ id: i.id, ref: i.identifier, label: refLabel(i.id, i.identifier), at: i.lastExternalCommentAt ?? '' }));
+    const replies = unreadTasks.filter((i) => i.assigneeAgentId === a.id && i.id !== openTaskId && !markedRead(i.id, i.lastExternalCommentAt));
+    if (replies.length) extra.taskReplies = replies.map((i) => taskReplyOf(i, kids, now));
     if (chatOff) extra.chatOff = true;
     if (orderIds.has(a.id)) extra.orders = true;
     if (paused) {
@@ -2271,8 +2354,9 @@ const hub = (() => {
       if (chat) chatSeen.set(a.id, chat);
       const replies = (a.clipville?.taskReplies ?? []).filter((r) => taskSeen.get(r.id) !== r.at);
       for (const r of replies) taskSeen.set(r.id, r.at);
+      const quiet = !!chat?.unread && quietChats.delete(a.id);
       if (first) continue;
-      if (a.id !== openChatAgent && chat?.unread && (chat.unread > (oldChat?.unread ?? 0) || chat.lastExternalAt !== oldChat?.lastExternalAt)) {
+      if (a.id !== openChatAgent && !quiet && chat?.unread && (chat.unread > (oldChat?.unread ?? 0) || chat.lastExternalAt !== oldChat?.lastExternalAt)) {
         out.push({ id: `cv-chat-${a.id}-${snap.serverTime}`, level: 'alert', text: tr('{0} respondeu', [a.name]), agentId: a.id, roomId: a.roomId, at: snap.serverTime });
       }
       for (const r of replies) {
@@ -3944,37 +4028,242 @@ export function clipvilleChatReset(agentId: string, clientRequestId: string): Pr
   return clipvilleChatSend(agentId, '/new', clientRequestId);
 }
 
-export async function clipvilleChatRead(agentId: string, issueId: string, commentId: string): Promise<boolean> {
+export async function clipvilleChatRead(agentId: string, issueId: string, commentId: string, commentAt: string): Promise<boolean> {
   if (!UUID_RE.test(issueId) || !UUID_RE.test(commentId) || issueInfo.get(issueId)?.kind !== 'mine' || openChatAgent !== agentId) return false;
+  const mark: ReadMark = { read: true, at: pcTime(commentAt) };
+  readMarks.set(issueId, mark);
   try {
     await pcPost(`${issuePath(issueId)}/read`, { throughCommentId: commentId });
+    mark.doneAt = Date.now();
     hub.kick();
     return true;
   } catch {
+    dropMark(issueId, mark);
     return false;
   }
 }
 
 /**
- * A janela mostrou a tarefa até a mensagem de `latestAt` (0.8.3). Se a tarefa estava entre as que têm resposta não lida,
- * marca como lida no Paperclip, com o login de quem usa: é a mesma marca que a tela do Paperclip põe ao abrir a tarefa, e
- * vale lá também. Não grava nada quando a tarefa não está nessa lista, quando a janela já mostra outra coisa ou quando a
- * resposta chegou depois do que a janela mostra (a próxima leitura dela marca).
+ * A janela mostrou a tarefa até a mensagem de `latestAt` (0.8.3). Se a tarefa está entre as que têm resposta não lida,
+ * marca como lida. Se não está, não grava nada, mas a hora fica anotada: a janela lê a tarefa mais vezes do que a tela lê
+ * a lista, e a resposta que ela acabou de mostrar pode só entrar na lista depois de a pessoa já ter saído dali (0.13.0).
  */
 export async function clipvilleTaskSeen(taskId: string, latestAt: string): Promise<void> {
+  if (openTaskId !== taskId || !UUID_RE.test(taskId)) return;
+  taskShown.set(taskId, latestAt);
   const i = unreadTasks.find((x) => x.id === taskId);
-  if (!i || openTaskId !== taskId || !UUID_RE.test(taskId)) return;
+  if (i) await markShown(i);
+}
+
+/**
+ * Marca como lida no Paperclip, com o login de quem usa, a tarefa cuja resposta a janela já mostrou: é a mesma marca que a
+ * tela do Paperclip põe ao abrir a tarefa, e vale lá também. A resposta que chegou depois do que a janela mostrou fica por
+ * ler. Uma vez por resposta: se a pessoa a devolver a não lida no Paperclip, ela continua não lida.
+ */
+async function markShown(i: PcIssue): Promise<void> {
+  const taskId = i.id;
   const reply = i.lastExternalCommentAt ?? '';
   const key = `${taskId}:${reply}`;
-  if (taskReadTried.has(key) || !(Date.parse(latestAt) >= Date.parse(reply))) return;
+  if (taskReadTried.has(key) || !(Date.parse(taskShown.get(taskId) ?? '') >= Date.parse(reply))) return;
   taskReadTried.add(key);
+  const mark: ReadMark = { read: true, at: pcTime(reply) };
+  readMarks.set(taskId, mark);
   try {
     await pcPost(`${issuePath(taskId)}/read`, {});
+    mark.doneAt = Date.now();
     unreadTasks = unreadTasks.filter((x) => x.id !== taskId);
     hub.kick();
   } catch (err) {
+    dropMark(taskId, mark);
     console.warn('[clipville] não consegui marcar a tarefa como lida:', err instanceof Error ? err.message : err);
   }
+}
+
+// ------------------------------------------------------------------ central de mensagens (0.13.0)
+// Pedido de 12/12/2026: ver de uma vez tudo o que tem resposta por ler e marcar como lida sem abrir. A marca é a mesma que
+// a tela do Paperclip põe ao abrir a tarefa, e só guarda até onde esta pessoa leu: a tarefa, os comentários e o que as
+// outras pessoas veem não mudam, e nada é apagado.
+
+/** Uma resposta da lista: de quem, o destino (a conversa, "chat", ou o id da tarefa) e a hora da resposta mostrada. */
+export interface ClipvilleReadTarget {
+  key: string;
+  agentId: string;
+  dest: string;
+  at: number;
+}
+
+export interface ClipvilleReadOutcome {
+  /** As que deram certo, as que já têm outra resposta, mais nova que a da lista, e as que o Paperclip recusou. */
+  done: string[];
+  newer: string[];
+  failed: string[];
+  /** A frase do primeiro erro. */
+  error?: string;
+}
+
+/**
+ * Esta tela já marcou a resposta como lida, mesmo que o retrato que está nela ainda seja o de antes da marca (com uma
+ * leitura no ar, o retrato novo só sai quando ela acaba). O contador e a central de mensagens perguntam aqui.
+ */
+export function clipvilleIsRead(agentId: string, dest: string, at: number): boolean {
+  const mark = readMarks.get(dest === 'chat' ? myChats.get(agentId)?.id ?? '' : dest);
+  return !!mark?.read && at <= mark.at;
+}
+
+/** O que o "Desfazer" precisa de cada resposta marcada como lida. */
+interface ReadUndo {
+  id: string;
+  agentId: string;
+  mark: ReadMark;
+  issue?: PcIssue;
+  count?: number;
+  /** Na conversa: a mensagem até onde você já tinha lido antes ('' = nunca tinha lido nada). */
+  before?: string;
+}
+const readUndo = new Map<string, ReadUndo>();
+/** Quantas marcas vão ao Paperclip ao mesmo tempo. */
+const READS_AT_ONCE = 4;
+
+/** A mensagem conta no "por ler" do Paperclip: escrita por um agente, e não um aviso do sistema. */
+const countsUnread = (c: PcComment): boolean => !!c.authorAgentId && !c.deletedAt && c.authorType !== 'system' && (c.origin ?? 'comment') === 'comment' && c.presentation?.kind !== 'system_notice';
+
+async function inBatches<T>(list: readonly T[], run: (item: T) => Promise<void>): Promise<void> {
+  for (let k = 0; k < list.length; k += READS_AT_ONCE) await Promise.all(list.slice(k, k + READS_AT_ONCE).map(run));
+}
+
+/** O começo da resposta mais recente (em Markdown) e quem escreveu, quando não foi o agente da linha. null: não deu para ler. */
+export async function clipvilleReplyPreview(agentId: string, dest: string): Promise<{ body: string; author?: string } | null> {
+  const id = dest === 'chat' ? myChats.get(agentId)?.id ?? '' : dest;
+  if (!UUID_RE.test(id)) return null;
+  try {
+    const raw = await pc<PcComment[]>(`${issuePath(id)}/comments?order=desc&limit=5`);
+    const last = raw.filter((c) => !c.deletedAt).map((c) => taskMessage(c, agentId)).find((m) => !m.mine && m.body.trim());
+    return last ? { body: last.body.slice(0, 4_000), ...(last.author ? { author: last.author } : {}) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Marca uma conversa como lida até a resposta que a lista mostrava. Devolve até onde ela já estava lida antes. */
+async function markChatRead(agentId: string, at: number): Promise<string> {
+  const chat = myChats.get(agentId);
+  if (!chat) throw new WriteError(404, '');
+  assertOwnChat(chat, agentId);
+  const raw = await pc<PcComment[]>(`${issuePath(chat.id)}/comments?order=desc&limit=${CHAT_LIMIT}`);
+  // Um milissegundo de folga: a lista de conversas traz a hora com mais casas do que os comentários.
+  const from = raw.findIndex((c) => !at || pcTime(c.createdAt) <= at + 1);
+  if (from < 0) throw new WriteError(404, '');
+  let left = chat.unreadMessageCount ?? 0;
+  let before = '';
+  for (const c of raw.slice(from)) {
+    if (left > 0) {
+      if (countsUnread(c)) left--;
+    } else {
+      before = c.id;
+      break;
+    }
+  }
+  await pcPost(`${issuePath(chat.id)}/read`, { throughCommentId: raw[from].id });
+  return before;
+}
+
+/**
+ * Marca respostas como lidas sem abrir, com o login de quem usa. A lista e o contador mudam na hora; se o Paperclip
+ * recusar, a resposta volta para a lista. A marca de uma tarefa vale para tudo o que chegou até agora, então antes dela a
+ * lista do Paperclip é lida de novo: a tarefa que recebeu outra resposta nesse meio-tempo fica por ler (`newer`).
+ */
+export async function clipvilleMarkRead(targets: readonly ClipvilleReadTarget[]): Promise<ClipvilleReadOutcome> {
+  const out: ClipvilleReadOutcome = { done: [], newer: [], failed: [] };
+  let todo: Array<ClipvilleReadTarget & { undo: ReadUndo }> = [];
+  for (const t of targets) {
+    const chat = t.dest === 'chat' ? myChats.get(t.agentId) : undefined;
+    const issue = t.dest === 'chat' ? undefined : unreadTasks.find((i) => i.id === t.dest);
+    const id = chat?.id ?? issue?.id ?? '';
+    if (!UUID_RE.test(id)) {
+      // Já foi lida em outra aba ou no Paperclip, e a tela ainda não sabia: nada a gravar, só a linha sai.
+      readMarks.set(t.dest, { read: true, at: t.at, doneAt: Date.now() });
+      out.done.push(t.key);
+      continue;
+    }
+    const mark: ReadMark = { read: true, at: t.at };
+    readMarks.set(id, mark);
+    todo.push({ ...t, undo: { id, agentId: t.agentId, mark, ...(issue ? { issue } : {}), ...(chat ? { count: chat.unreadMessageCount ?? 0 } : {}) } });
+  }
+  hub.redraw();
+  const refused = (t: ClipvilleReadTarget & { undo: ReadUndo }, err: unknown): void => {
+    dropMark(t.undo.id, t.undo.mark);
+    out.failed.push(t.key);
+    const why = chatError(err);
+    if (!why.ok) out.error ??= why.text;
+  };
+  try {
+    if (todo.some((t) => t.undo.issue)) {
+      const fresh = await soft(pc<PcIssue[]>(`${base()}/issues?unreadForUserId=me`));
+      if (Array.isArray(fresh)) {
+        unreadTasks = fresh.filter(isTaskReply);
+        todo = todo.filter((t) => {
+          const now = t.undo.issue && unreadTasks.find((i) => i.id === t.undo.id);
+          if (!now || pcTime(now.lastExternalCommentAt) <= t.at) return true;
+          dropMark(t.undo.id, t.undo.mark);
+          out.newer.push(t.key);
+          return false;
+        });
+      }
+    }
+    await inBatches(todo, async (t) => {
+      try {
+        if (t.undo.issue) await pcPost(`${issuePath(t.undo.id)}/read`, {});
+        else t.undo.before = await markChatRead(t.agentId, t.at);
+        t.undo.mark.doneAt = Date.now();
+        readUndo.set(t.key, t.undo);
+        out.done.push(t.key);
+      } catch (err) {
+        refused(t, err);
+      }
+    });
+  } catch (err) {
+    // A leitura de antes das marcas falhou (login vencido): nenhuma foi marcada.
+    for (const t of todo) refused(t, err);
+  }
+  if (out.newer.length || out.failed.length) hub.redraw();
+  hub.kick();
+  return out;
+}
+
+/** O "Desfazer" da central: as respostas voltam a não lidas, como estavam antes da marca. */
+export async function clipvilleUndoRead(keys: readonly string[]): Promise<ClipvilleReadOutcome> {
+  const out: ClipvilleReadOutcome = { done: [], newer: [], failed: [] };
+  const list = keys.flatMap((key) => {
+    const undo = readUndo.get(key);
+    return undo ? [{ key, undo }] : [];
+  });
+  for (const { undo } of list) {
+    undo.mark = { read: false, at: 0, issue: undo.issue, count: undo.count };
+    readMarks.set(undo.id, undo.mark);
+    restoreUnread(undo.id, undo.mark);
+    if (undo.count) quietChats.add(undo.agentId);
+    // A janela pode marcar de novo como lida esta mesma resposta, mas só se a pessoa abrir a tarefa outra vez.
+    for (const tried of taskReadTried) if (tried.startsWith(`${undo.id}:`)) taskReadTried.delete(tried);
+    taskShown.delete(undo.id);
+  }
+  hub.redraw();
+  await inBatches(list, async ({ key, undo }) => {
+    try {
+      await pcWrite('DELETE', `${issuePath(undo.id)}/read`);
+      // Numa conversa, sem marca nenhuma contariam todas as mensagens do agente: volta a marca de antes.
+      if (undo.before) await pcPost(`${issuePath(undo.id)}/read`, { throughCommentId: undo.before });
+      undo.mark.doneAt = Date.now();
+      readUndo.delete(key);
+      out.done.push(key);
+    } catch (err) {
+      dropMark(undo.id, undo.mark);
+      out.failed.push(key);
+      const why = chatError(err);
+      if (!why.ok) out.error ??= why.text;
+    }
+  });
+  hub.kick();
+  return out;
 }
 
 const taskPage = (i: PcIssue): string => pcPage(`issues/${encodeURIComponent(i.identifier || i.id)}`);

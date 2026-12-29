@@ -95,9 +95,20 @@
   }
 }
 
+/* Até 900 px a barra tem três linhas (0.12.2, regras mais abaixo). A altura é a soma delas: 6 + 32 + 6 + 38 + 6 + a
+   terceira + 6. No celular a terceira tem os números (47 px); no tablet, os cartões de uso grandes (60 px). Vale com
+   ou sem cartões: antes, sem eles, o celular ficava com os 70 px do computador. */
+@media (min-width: 601px) and (max-width: 900px) {
+  .ui-root.cv-root,
+  .ui-root.cv-root.has-usage-row {
+    --top-h: 154px;
+  }
+}
+
 @media (max-width: 600px) {
+  .ui-root.cv-root,
   .ui-root.cv-root:has(.ui-usage-card) {
-    --top-h: 114px;
+    --top-h: 142px;
   }
 }
 
@@ -203,38 +214,148 @@
     top: var(--tip-top, calc(var(--top-h) + 6px));
     right: var(--tip-right, var(--gap));
   }
+}
 
-  /* Os números da barra mais estreitos (0.12.1): menos folga dos lados, e o "precisam de você" zerado
-     fica só com a mão levantada e o 0. O texto continua na dica e volta, em laranja, quando alguém espera. */
-  .cv-root .ui-counter {
-    min-width: 40px;
-    padding-left: 6px;
-    padding-right: 6px;
-  }
+/* Os números da barra (0.12.2): ícone em cima e número embaixo, todos do mesmo jeito, em qualquer largura. O nome
+   ("salas", "precisam de você") sai da tela, mas continua para o leitor de tela; a dica, ao passar o mouse, diz o que
+   cada número conta. Os ícones são desenhados em ui.ts (COUNTER_ICONS), menos a mão, que é do Habblaud. */
+.cv-root .ui-counter,
+.cv-root .ui-counter--waiting {
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 40px;
+  padding: 4px 6px;
+}
 
-  .cv-root .ui-counter--waiting:disabled {
-    flex-direction: row;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-  }
+.cv-root .ui-counter__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  color: var(--ui-muted);
+}
 
-  .cv-root .ui-counter--waiting:disabled .ui-counter__label {
+/* O desenho no tamanho dele (2 px de tela por pixel, como nos botões da barra), no lugar dos 14 px do Habblaud. */
+.cv-root .ui-counter__icon .ui-px-icon {
+  width: auto;
+  height: auto;
+}
+
+.cv-root .ui-counter__value {
+  font-size: 16px;
+}
+
+.cv-root .ui-counter__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cv-root .ui-counter--working .ui-counter__icon {
+  color: var(--st-working);
+}
+
+.cv-root .ui-counter--waiting:disabled .ui-counter__icon {
+  color: var(--ui-faint);
+}
+
+.cv-root .ui-counter--waiting.is-active .ui-counter__icon {
+  color: var(--st-waiting);
+}
+
+/* Até 1200 px o zoom fica na roda do mouse, na pinça e nos atalhos + e −, e sai da barra só a visão geral, como o
+   Habblaud faz. A regra dele procura o grupo da câmera como primeiro do grupo da direita, e o "Nova tarefa" do
+   Clipville entra antes dele: desde então os botões de zoom ocupavam a barra em qualquer largura (0.12.2). */
+@media (max-width: 1200px) {
+  .cv-root .ui-topbar__right > .ui-btn-group:first-of-type .ui-icon-btn:not(:first-child) {
     display: none;
-  }
-
-  .cv-root .ui-counter--waiting:disabled .ui-counter__icon {
-    display: block;
-    color: var(--ui-faint);
   }
 }
 
-/* No celular os cartões dividem a largura da linha, com 150 px no mínimo cada; os que não cabem ficam atrás da seta. */
+/* Até 900 px (celular e tablet), três linhas (0.12.2). Em cima, o logo, os rostos e o "Paperclip"; no meio, os botões;
+   embaixo, os números e os cartões de uso. Antes, os botões que o Clipville acrescenta à barra do Habblaud ("Nova
+   tarefa", rostos, "Paperclip") não cabiam: o logo saía por cima da tela e o "Paperclip" pela direita. O grupo da
+   direita se desfaz (display: contents) para os rostos e o "Paperclip" subirem para a linha do logo, e duas quebras de
+   linha invisíveis (::after e ::before da barra) separam as linhas. Cada quebra é uma linha vazia entre duas linhas,
+   por isso o vão é a metade, 3 px de cada lado. A altura de cada faixa está em --top-h, no começo deste arquivo. */
+@media (max-width: 900px) {
+  .cv-root .ui-topbar {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 3px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .cv-root .ui-topbar::after,
+  .cv-root .ui-topbar::before {
+    content: '';
+    flex: 0 0 100%;
+    height: 0;
+  }
+
+  .cv-root .ui-topbar::after {
+    order: 3;
+  }
+
+  .cv-root .ui-topbar::before {
+    order: 5;
+  }
+
+  .cv-root .ui-topbar__right {
+    display: contents;
+  }
+
+  .cv-root .ui-topbar__left {
+    order: 1;
+  }
+
+  .cv-root .cv-people,
+  .cv-root .cv-back {
+    order: 2;
+  }
+
+  .cv-root .cv-people,
+  .cv-root .cv-people[hidden] + .cv-back {
+    margin-left: auto;
+  }
+
+  .cv-root .cv-back {
+    margin-left: 0;
+  }
+
+  .cv-root .ui-topbar__right > .cv-new-task,
+  .cv-root .ui-topbar__right > .ui-btn-group {
+    order: 4;
+  }
+
+  .cv-root .ui-counters {
+    order: 9;
+    margin-left: 0;
+  }
+
+  /* A segunda linha do Habblaud (has-usage-row) punha os cartões sozinhos numa linha; aqui eles ficam com os números. */
+  .ui-root.cv-root .ui-usage,
+  .ui-root.cv-root.has-usage-row .ui-usage {
+    order: 10;
+    flex: 1 1 0;
+    min-width: 160px;
+    justify-content: flex-end;
+  }
+}
+
+/* No celular os cartões dividem a largura da linha, com 150 px no mínimo cada; os que não cabem ficam atrás da seta.
+   Os números ficam um pouco menores, para a linha deles ter a altura dos cartões. */
 @media (max-width: 600px) {
   .ui-root.cv-root .ui-usage {
     --usage-card-w: 150px;
     --usage-card-min: 150px;
-    flex: 1 0 100%;
   }
 
   .ui-root.cv-root .ui-usage__track {
@@ -248,12 +369,15 @@
   .ui-root.cv-root .ui-usage__slot {
     width: calc((100% - (var(--usage-shown, 1) - 1) * 8px) / var(--usage-shown, 1));
   }
-}
 
-/* Celulares estreitos: os contadores dividem a segunda linha com os cartões (regra do Habblaud, de 480 px). */
-@media (max-width: 480px) {
-  .ui-root.cv-root .ui-usage {
-    flex: 1 1 60%;
+  .cv-root .ui-counter {
+    gap: 2px;
+    min-width: 36px;
+    padding: 3px 5px;
+  }
+
+  .cv-root .ui-counter__value {
+    font-size: 15px;
   }
 }
 
@@ -382,7 +506,7 @@
 .cv-chat__tools, .cv-chat__reset { padding: 8px 14px; border-bottom: 1px solid var(--ui-line); }
 .cv-chat__presence { margin-right: auto; color: #b5c9ec; }
 .cv-chat__empty { margin: auto 14px 0; text-align: center; color: #b2bed6; }
-.cv-chat__messages { flex: 1 1 0; min-height: 0; overflow: auto; padding: 12px 14px; }
+.cv-chat__messages { flex: 1 1 0; min-height: 120px; overflow: auto; padding: 12px 14px; }
 .cv-chat__message {
   width: fit-content;
   max-width: min(85%, 58ch);
@@ -408,7 +532,7 @@
   border-radius: 4px;
 }
 .cv-chat__divider { margin: 10px 0; padding-top: 6px; border-top: 1px solid #536580; text-align: center; color: #b4c4df; }
-.cv-chat > .cv-chat__button { align-self: flex-start; margin: 0 14px 8px; }
+.cv-chat__main > .cv-chat__button { align-self: flex-start; margin: 0 14px 8px; }
 .cv-chat__composer { padding: 10px 14px; border-top: 1px solid var(--ui-line-strong); }
 .cv-chat__button, .cv-new-task { min-height: 32px; padding-inline: 9px; }
 .cv-chat__button[aria-pressed="true"], .cv-new-task { background: #263754; border-color: #728fbd; }
@@ -559,7 +683,151 @@
   .cv-chat__input { align-items: stretch; flex-direction: column; }
   .cv-chat__button { min-height: 40px; }
   .cv-chat__message { max-width: 94%; }
+  /* O título inteiro comeria a tela: duas linhas bastam, e "Abrir no Paperclip" mostra o resto. */
+  .cv-chat__task-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .cv-new-task { font-size: 12px; }
+}
+
+/* ------------------------------------------------------------------ central de mensagens (0.13.0)
+   A janela de conversa, mais larga, com a lista do que está por ler (inbox.ts). Com 820 px ou mais de janela, a lista fica
+   ao lado da conversa; com menos, uma no lugar da outra, e a barra ganha o "Voltar à lista". Quem mede é a própria
+   janela (e não a tela), porque ela muda de tamanho puxando a borda. */
+.cv-root .cv-chat { container: cv-chat / inline-size; }
+.cv-root .cv-chat.is-center {
+  --cv-inbox-w: clamp(320px, 37cqi, 420px);
+  --term-w: min(1120px, max(860px, calc(100vw - var(--free-left) - var(--free-right))), calc(100vw - var(--gap) * 2));
+  --term-h: min(840px, calc(100dvh - var(--top-h) - var(--gap) * 2));
+}
+.cv-chat__body { display: flex; flex: 1 1 0; min-height: 0; }
+/* Sem altura para tudo (celular pequeno ou deitado), a conversa rola inteira, em vez de cortar a caixa de escrever. */
+.cv-chat__main { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden auto; }
+.cv-chat__back { flex: none; }
+.cv-chat.is-center .cv-chat__agent { flex: 1 1 0; min-width: 0; }
+.cv-chat__pick { flex: 1 1 0; align-self: center; padding: 24px; text-align: center; color: #b2bed6; }
+
+@container cv-chat (max-width: 819.98px) {
+  .cv-chat.has-conversation .cv-chat__center,
+  .cv-chat.has-conversation .cv-inbox,
+  .cv-chat__pick { display: none; }
+}
+
+@container cv-chat (min-width: 820px) {
+  .cv-chat__back { display: none; }
+  .cv-chat__center { flex: 0 0 calc(var(--cv-inbox-w) - 12px); }
+  .cv-chat .cv-inbox { flex: 0 0 var(--cv-inbox-w); border-right: 1px solid var(--ui-line-strong); }
+}
+
+.cv-inbox { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; }
+.cv-inbox__tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.cv-inbox__count { color: #dfe7f5; }
+.cv-inbox__scroll { flex: 1 1 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.cv-inbox__empty { padding: 32px 22px; text-align: center; color: #b2bed6; }
+
+/* Uma linha: o botão que abre cobre a linha inteira, e o rodapé (o dia do pedido e o "Marcar como lida") fica por cima
+   dele, no espaço que o botão deixa livre embaixo. Um botão não pode ficar dentro do outro. */
+.cv-inbox__item { --cv-foot: 26px; position: relative; border-bottom: 1px solid var(--ui-line); }
+.cv-inbox__open { display: flex; gap: 10px; width: 100%; padding: 10px 14px calc(var(--cv-foot) + 15px); text-align: left; }
+.cv-inbox__open:hover { background: var(--ui-bg-hover); }
+.cv-chat .cv-inbox__open:focus-visible { outline-offset: -3px; }
+.cv-inbox__item.is-open .cv-inbox__open { background: rgba(124, 200, 255, 0.1); box-shadow: inset 3px 0 0 var(--ui-accent); }
+.cv-inbox__body { display: grid; flex: 1 1 0; gap: 3px; min-width: 0; }
+.cv-inbox__top { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+.cv-inbox__name { flex: 0 1 auto; color: #f3f6fc; font-size: 13.5px; }
+.cv-inbox__role { flex: 1 1 0; color: var(--ui-muted); }
+.cv-inbox__time { flex: none; color: var(--ui-muted); white-space: nowrap; }
+.cv-inbox__name, .cv-inbox__role, .cv-inbox__step, .cv-inbox__from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-inbox__request, .cv-inbox__text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.cv-inbox__request { color: #dfe7f5; font-size: 13.5px; }
+.cv-inbox__ref { color: #fff; white-space: nowrap; }
+.cv-inbox__step { color: #c0cee6; font-size: 12.5px; }
+.cv-inbox__now { color: #a9c8f7; font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+/* A altura de duas linhas vale desde já: a lista não pula quando o começo da resposta chega do Paperclip. */
+.cv-inbox__text { min-height: 2.7em; color: #a9b6cf; font-size: 12.5px; }
+.cv-inbox__foot {
+  position: absolute;
+  right: 14px;
+  bottom: 9px;
+  left: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  height: var(--cv-foot);
+  font-size: 12px;
+  pointer-events: none;
+}
+.cv-inbox__from { flex: 1 1 0; color: var(--ui-muted); }
+.cv-inbox__opened { flex: none; color: #9fcdf5; }
+.cv-inbox__read { flex: none; height: var(--cv-foot); padding: 0 9px; pointer-events: auto; }
+.cv-inbox__read .ui-px-icon { display: block; width: 10px; height: 10px; }
+
+/* O estado do pedido: verde, concluído; vermelho apagado, cancelado; azul, andando (com os pontinhos, alguém trabalha nele
+   agora); lilás, em revisão; amarelo, parado ou esperando você; cinza, na fila. */
+.cv-inbox__badge {
+  --cv-badge: #6b7890;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--cv-badge);
+  border-radius: 20px;
+  color: #c3cde0;
+  white-space: nowrap;
+}
+.cv-inbox__badge[data-kind='done'] { --cv-badge: #4fd18b; color: #9fe8c0; }
+.cv-inbox__badge[data-kind='cancelled'] { --cv-badge: #a85c62; color: #eeabab; }
+.cv-inbox__badge[data-kind='live'] { --cv-badge: #7cc8ff; background: rgba(124, 200, 255, 0.14); color: #cfe9ff; }
+.cv-inbox__badge[data-kind='progress'] { --cv-badge: #5f7fb3; color: #cfe0ff; }
+.cv-inbox__badge[data-kind='review'] { --cv-badge: #8f7cc9; color: #d6caff; }
+.cv-inbox__badge[data-kind='waiting'] { --cv-badge: #ffb547; color: #ffd596; }
+.cv-inbox__badge[data-kind='chat'] { --cv-badge: #4f93b0; color: #bfe6f7; }
+.cv-inbox__badge .cv-dots { --cv-dots-jump: -2px; gap: 2px; height: 8px; }
+.cv-inbox__badge .cv-dots i { width: 3px; height: 3px; }
+
+/* O que acabou de ser marcado, com o "Desfazer". Vazio, ele não ocupa lugar, mas continua na página: o leitor de tela só lê
+   o aviso novo se a caixa dele já existia. */
+.cv-inbox__note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--ui-line-strong);
+  background: rgba(114, 143, 189, 0.1);
+  color: #d3def2;
+  font-size: 13px;
+}
+.cv-inbox__note.is-empty { min-height: 0; padding: 0; border: 0; }
+.cv-inbox__note-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.cv-inbox__note .cv-chat__button { flex: none; }
+
+/* No celular, em pé ou deitado, a central ocupa a tela inteira, por cima da barra de cima, como a janela do terminal do
+   Habblaud em pé: a barra do Clipville tem três linhas ali, e a lista precisa da altura. */
+@media (max-width: 600px), (max-width: 900px) and (max-height: 480px) {
+  .cv-root .cv-chat.is-center { z-index: 58; inset: 0; width: auto; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+}
+
+@media (max-width: 640px) {
+  .cv-inbox__item { --cv-foot: 40px; }
+  .cv-inbox__top { font-size: 12.5px; }
+  .cv-inbox__request, .cv-inbox__name { font-size: 14px; }
+  .cv-inbox__text, .cv-inbox__step, .cv-inbox__now { font-size: 13px; }
 }
 
 .cv-counter-error {
@@ -574,7 +842,8 @@
 }
 
 .cv-counter-error .ui-counter__value,
-.cv-counter-error .ui-counter__label {
+.cv-counter-error .ui-counter__label,
+.cv-root .cv-counter-error .ui-counter__icon {
   color: #ff9b8f;
 }
 
@@ -591,7 +860,8 @@
 }
 
 .cv-counter-unread .ui-counter__value,
-.cv-counter-unread .ui-counter__label {
+.cv-counter-unread .ui-counter__label,
+.cv-root .cv-counter-unread .ui-counter__icon {
   color: #aecbff;
 }
 

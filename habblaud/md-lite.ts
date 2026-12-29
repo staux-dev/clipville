@@ -130,3 +130,24 @@ export function markdown(src: string, cls = 'cv-md', paperclipLinks = false): HT
   endCode();
   return root;
 }
+
+/**
+ * O começo de um texto em Markdown, sem a formatação e numa linha só, até `max` letras: a resposta de um agente na lista
+ * da central de mensagens (0.13.0). Passa pelo mesmo leitor da conversa, então nada vira HTML aqui também.
+ */
+export function plainText(src: string, max: number): string {
+  // Linha que só separa o título de uma tabela do resto ("|---|---|") não diz nada; nas outras, a barra vira um ponto. De
+  // um link fica só o texto dele: aqui não há onde clicar, e o endereço tomaria o lugar da frase.
+  const lines = src.slice(0, 4_000).replace(/!?\[([^\]\n]+)\]\([^)\s]+\)/g, '$1').split('\n').flatMap((raw) => {
+    const line = raw.trim();
+    if (/^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?$/.test(line)) return [];
+    return line.length > 1 && line.startsWith('|') && line.endsWith('|') ? [line.slice(1, -1).split('|').map((cell) => cell.trim()).join(' · ')] : [raw];
+  });
+  const root = markdown(lines.join('\n'), 'cv-md', true);
+  for (const br of root.querySelectorAll('br')) br.replaceWith(' ');
+  // Um título ou um item de lista quase nunca termina com ponto: sem um sinal no meio, ele se misturaria à frase seguinte.
+  const text = Array.from(root.querySelectorAll('p, li, blockquote, pre'), (el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+    .reduce((out, part) => (out ? `${out}${/[.!?:;,…]$/.test(out) ? '' : ' ·'} ${part}` : part), '');
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max - 1).join('').trimEnd()}…` : text;
+}

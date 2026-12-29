@@ -23,9 +23,9 @@ export interface ClipvilleAgentExtra {
   chat?: { unread: number; issueRef: string; lastExternalAt?: string };
   /**
    * Tarefas deste agente que você pediu e que têm resposta que você ainda não leu (0.8.3): entram no contador "respostas
-   * novas". `label` é o número como aparece ("STA-27 [@STA-22]"); `at`, a hora da resposta.
+   * novas" e, desde a 0.13.0, na central de mensagens.
    */
-  taskReplies?: Array<{ id: string; ref: string; label: string; at: string }>;
+  taskReplies?: ClipvilleTaskReply[];
   orders?: boolean;
   commentable?: Array<{ id: string; ref: string; parentRef?: string; title: string; running: boolean }>;
   chatQuestion?: ClipvilleCard;
@@ -74,6 +74,29 @@ export interface ClipvilleRequest {
   stepRef?: string;
   /** Desde quando está assim (ms). */
   at?: number;
+}
+
+/**
+ * Uma tarefa que você pediu, com resposta que você ainda não leu. `label` é o número como aparece ("STA-27 [@STA-22]") e
+ * `at`, a hora da resposta. O resto é da central de mensagens (0.13.0), para dar para saber de que pedido é e como ele
+ * está sem abrir.
+ */
+export interface ClipvilleTaskReply {
+  id: string;
+  ref: string;
+  label: string;
+  at: string;
+  title: string;
+  /** O estado no Paperclip ("done", "cancelled", "in_progress"...) e como ele aparece na tela ("concluída"...). */
+  status: string;
+  statusLabel: string;
+  /** Quando você fez o pedido e, na concluída ou cancelada, quando ela fechou. */
+  createdAt?: string;
+  closedAt?: string;
+  /** O pedido de que esta tarefa é uma etapa. */
+  parent?: { ref: string; title: string };
+  /** Na tarefa aberta: quem trabalha nela agora, se está na fila ou se espera uma resposta sua. */
+  progress?: ClipvilleRequest;
 }
 
 /**

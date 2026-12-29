@@ -47,7 +47,7 @@ git clean -fdq -e node_modules
 git apply --whitespace=nowarn "$PATCH"
 # 2b. Os arquivos próprios do Clipville
 mkdir -p client/src/clipville
-for f in adapter.ts ui.ts help.ts agent-extra.ts answer-card.ts attachment-view.ts md-lite.ts paperclip-link.ts chat-model.ts chat-window.ts \
+for f in adapter.ts ui.ts help.ts agent-extra.ts answer-card.ts attachment-view.ts md-lite.ts paperclip-link.ts chat-model.ts chat-parts.ts chat-window.ts inbox.ts \
   office-config.ts office-format.js office-format.d.ts character-format.js character-format.d.ts locale-en.ts clipville.css \
   staux-credito.html history.ts history.test.ts day-extra.ts usage-log.ts usage-log.test.ts \
   form-format.js form-format.d.ts request-form.ts; do

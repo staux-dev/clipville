@@ -3,16 +3,19 @@
 // pedido, os comentários e o estado dela.
 // Desde a 0.5.1: três pontinhos que se mexem enquanto o agente trabalha no que a janela mostra, e a lista "Tarefas
 // fechadas", que reabre na janela uma tarefa já concluída ou cancelada.
+// Desde a 0.13.0: a central de mensagens (inbox.ts). A mesma janela, aberta pelo contador "respostas novas", fica mais larga
+// e ganha a lista do que está por ler ao lado da conversa; em tela estreita, a lista e a conversa se revezam.
 import type { AgentInfo } from '../../../shared/types';
-import type { ClipvilleRequest } from '../../../shared/clipville-types';
 import type { UiContext } from '../ui/context';
-import { h, iconButton, setAttr, setHidden, setText } from '../ui/dom';
+import { h, iconButton, setAttr, setHidden, setText, setTitle } from '../ui/dom';
 import { formatClock } from '../ui/format';
 import { ICONS } from '../ui/icons';
 import { Movable } from '../ui/movable';
 import { focusPermission } from '../ui/permission';
 import { clipvilleChatLoad, clipvilleChatRead, clipvilleChatReset, clipvilleChatSend, clipvilleClosedTasks, clipvilleComment, clipvilleDropUpload, clipvilleOrder, clipvilleState, clipvilleTaskLoad, clipvilleTaskSeen, refWithParent, type ClipvilleClosedTask, type ClipvilleTask } from './adapter';
 import { CHAT_TEXT_MAX, FILE_ACCEPT, FILE_BYTES_MAX, FILES_MAX, fileType, sizeLabel, taskTitle, waitingSince, type ChatMessage, type OutgoingFile } from './chat-model';
+import { dots, elapsed, requestText } from './chat-parts';
+import { CHAT, ClipvilleInbox, type InboxItem } from './inbox';
 import { markdown } from './md-lite';
 import { isOwnPage } from './paperclip-link';
 import { tr } from '../../../shared/i18n';
@@ -23,42 +26,6 @@ export function openClipvilleChat(agentId: string, opener?: HTMLElement | null):
 
 function pageLink(text: string, url: string): HTMLAnchorElement | null {
   return isOwnPage(url) ? h('a', { class: 'cv-link', text, attrs: { href: url, target: '_blank', rel: 'noopener noreferrer' } }) : null;
-}
-
-/** "12 s", "4 min". */
-function elapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`;
-}
-
-/** Três pontinhos que se mexem: o agente trabalhando, ou a mensagem subindo. Só enfeite; o texto da linha de estado diz o quê. */
-function dots(): HTMLElement {
-  return h('span', { class: 'cv-dots', attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'), h('i'));
-}
-
-/** 0.12.0: a frase de um pedido seu ("Bilbo está trabalhando na STA-110, uma etapa do seu pedido STA-104, há 4 min."). */
-function requestText(r: ClipvilleRequest, now: number): string {
-  const who = r.who || tr('Um agente');
-  const since = r.at ? elapsed(now - r.at) : '';
-  switch (r.state) {
-    case 'step':
-      return since ? tr('{0} está trabalhando na {1}, uma etapa do seu pedido {2}, há {3}.', [who, r.stepRef ?? '', r.ref, since])
-        : tr('{0} está trabalhando na {1}, uma etapa do seu pedido {2}.', [who, r.stepRef ?? '', r.ref]);
-    case 'self':
-      return since ? tr('{0} está trabalhando no seu pedido {1}, há {2}.', [who, r.ref, since]) : tr('{0} está trabalhando no seu pedido {1}.', [who, r.ref]);
-    case 'queued':
-      return r.stepRef ? tr('Seu pedido {0} está na fila: {1} começa a {2} quando puder.', [r.ref, who, r.stepRef])
-        : tr('Seu pedido {0} está na fila: {1} começa quando puder.', [r.ref, who]);
-    case 'waiting':
-      return r.stepRef ? tr('Seu pedido {0} espera uma resposta sua: {1} perguntou na {2}. O cartão está no painel de {1}.', [r.ref, who, r.stepRef])
-        : tr('Seu pedido {0} espera uma resposta sua. O cartão está no painel de {1}.', [r.ref, who]);
-    case 'done':
-      return tr('Seu pedido {0} foi concluído.', [r.ref]);
-    case 'cancelled':
-      return tr('Seu pedido {0} foi cancelado.', [r.ref]);
-    default:
-      return tr('Seu pedido {0} está aberto, e ninguém trabalha nele neste momento.', [r.ref]);
-  }
 }
 
 /** Imagem colada vem como "image.png": ganha um nome que diz quando foi colada ("imagem-142305.png"). */
@@ -99,7 +66,6 @@ interface TaskThread {
 
 type TaskItem = { id: string; ref: string; parentRef?: string; title: string };
 
-const CHAT = 'chat';
 const ORDER = 'order';
 const RESET = 'reset';
 /** O mesmo texto da ponte (adapter.ts), que já chega traduzido: compare sempre com tr(CHAT_OFF). */
@@ -120,6 +86,8 @@ const ORDER_ROWS = 6;
 export class ClipvilleChatWindow {
   readonly el: HTMLElement;
   private agentId = '';
+  /** A janela está como central de mensagens: com a lista do que está por ler, e a conversa só depois de escolher uma. */
+  private center = false;
   private opener?: HTMLElement | null;
   /** O destino do texto: CHAT, ORDER ou o id de uma tarefa (a janela mostra a tarefa). */
   private dest = CHAT;
@@ -190,10 +158,20 @@ export class ClipvilleChatWindow {
   private statusText = h('span');
   private statusLink = h('span');
   private retry = this.button(tr('Tentar de novo'), () => void this.submit(this.resetOpen));
+  private centerTitle = h('h2', { class: 'ui-term__name cv-chat__center', text: tr('Central de mensagens'), hidden: true, attrs: { id: 'cv-inbox-title' } });
+  /** Só em tela estreita (clipville.css): em tela larga, a lista está ao lado. */
+  private back = this.button(tr('Voltar à lista'), () => this.backToList());
+  private who = h('div', { class: 'cv-chat__agent' }, this.title, this.role, this.account);
+  private closeBtn = iconButton(ICONS.close, tr('Fechar conversa (Esc)'), () => this.close());
+  /** A conversa inteira; na central sem conversa escolhida, dá lugar à frase de `pickHint`. */
+  private main: HTMLElement;
+  private pickHint = h('p', { class: 'cv-chat__pick', hidden: true });
+  private inbox: ClipvilleInbox;
+  private movable: Movable;
 
   constructor(private ctx: UiContext) {
-    const close = iconButton(ICONS.close, tr('Fechar conversa (Esc)'), () => this.close());
-    const header = h('div', { class: 'ui-term__bar cv-chat__bar' }, h('div', { class: 'cv-chat__agent' }, this.title, this.role, this.account), close);
+    this.back.classList.add('cv-chat__back');
+    const header = h('div', { class: 'ui-term__bar cv-chat__bar' }, this.centerTitle, this.back, this.who, this.closeBtn);
     this.resetRow.append(
       h('span', { text: tr('O agente começa do zero. O histórico fica na tela.') }),
       this.button(tr('Começar nova conversa'), () => void this.submit(true)),
@@ -218,13 +196,22 @@ export class ClipvilleChatWindow {
     this.attachRow.append(this.attach, this.fileList);
     this.inputRow.append(this.text, this.send);
     this.status.append(this.sending, this.statusText, this.statusLink, this.retry);
-    this.el = h('section', { class: 'ui-term cv-chat', role: 'dialog', hidden: true, attrs: { 'aria-labelledby': this.title.id } },
-      header, h('div', { class: 'cv-chat__tools' }, this.presence, this.complete, this.reset), this.requests, this.taskHead, this.resetRow,
+    this.main = h('div', { class: 'cv-chat__main' },
+      h('div', { class: 'cv-chat__tools' }, this.presence, this.complete, this.reset), this.requests, this.taskHead, this.resetRow,
       this.empty, this.messages, this.question,
       h('div', { class: 'cv-chat__composer' }, this.destinations, this.taskNote, this.hint, this.label, this.inputRow, this.attachRow, this.fileInput, this.status),
     );
+    this.inbox = new ClipvilleInbox(ctx, (item) => this.openItem(item));
+    this.el = h('section', { class: 'ui-term cv-chat', role: 'dialog', hidden: true, attrs: { 'aria-labelledby': this.title.id } },
+      header, h('div', { class: 'cv-chat__body' }, this.inbox.el, this.main, this.pickHint),
+    );
     this.ctx.root.append(this.el);
-    new Movable(this.el, header, { key: 'clipville:chat-window', enabled: () => !ctx.isNarrow() });
+    // A central é mais larga do que a conversa: cada uma lembra o próprio lugar e o próprio tamanho.
+    const isCenter = (): boolean => this.center;
+    this.movable = new Movable(this.el, header, {
+      get key() { return isCenter() ? 'clipville:inbox-window' : 'clipville:chat-window'; },
+      enabled: () => !ctx.isNarrow(),
+    });
     this.text.addEventListener('input', () => {
       const draft = this.draft();
       if (!draft || draft.busy) return;
@@ -257,7 +244,7 @@ export class ClipvilleChatWindow {
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth++;
-      this.el.classList.add('is-dropping');
+      if (this.agentId) this.el.classList.add('is-dropping');
     });
     this.el.addEventListener('dragover', (e) => {
       if (!hasFiles(e)) return;
@@ -289,10 +276,10 @@ export class ClipvilleChatWindow {
     });
   }
 
+  /** De quem é a conversa à vista; '' com a janela fechada e na central sem conversa escolhida. */
   get openAgentId(): string { return this.agentId; }
 
-  /** O que a janela mostra: 'chat' (também na "Tarefa nova") ou o id da tarefa à vista; '' com a janela fechada. */
-  get openDest(): string { return this.agentId ? this.target() : ''; }
+  get isOpen(): boolean { return this.center || !!this.agentId; }
 
   /**
    * Há texto escrito, arquivo escolhido ou envio em andamento em alguma conversa, aberta ou não (0.6.0): recarregar a
@@ -305,11 +292,77 @@ export class ClipvilleChatWindow {
     return false;
   }
 
+  /** Abre a conversa sozinha (o botão "Conversar", a "Nova tarefa", a tecla T). */
   open(agentId: string, dest = CHAT, opener?: HTMLElement | null): void {
-    const a = this.ctx.agent(agentId);
-    if (!a?.clipville) return;
+    if (!this.ctx.agent(agentId)?.clipville) return;
+    this.setOpener(opener);
+    this.setCenter(false);
+    this.show(agentId, dest);
+    this.focusInput();
+  }
+
+  /** Abre a central de mensagens na lista; com uma conversa à vista, ela fecha (o rascunho fica guardado). */
+  openInbox(opener?: HTMLElement | null): void {
+    this.setOpener(opener);
+    this.leave();
+    this.setCenter(true);
+    this.el.hidden = false;
+    this.render();
+    if (!this.inbox.focusAt(0)) this.closeBtn.focus();
+  }
+
+  /** Uma linha da central: a conversa ou a tarefa abre ao lado da lista (ou no lugar dela, em tela estreita). */
+  private openItem(item: InboxItem): void {
+    const { agentId, dest, task } = item;
+    if (!this.ctx.agent(agentId)?.clipville || (this.agentId === agentId && this.dest === dest)) return;
+    this.leave();
+    this.inbox.setOpen(item);
+    this.show(agentId, dest, task && {
+      item: { id: task.id, ref: task.ref, ...(task.parent ? { parentRef: task.parent.ref } : {}), title: task.title },
+      closed: task.status === 'done' || task.status === 'cancelled' ? task.statusLabel : undefined,
+    });
+    // Em tela estreita a linha clicada sumiu: o foco vai para o botão que volta à lista.
+    if (this.back.offsetParent) this.back.focus();
+  }
+
+  private backToList(): void {
+    const index = this.inbox.openIndex();
+    this.leave();
+    this.render();
+    if (!this.inbox.focusAt(index)) this.closeBtn.focus();
+  }
+
+  /** Para onde o foco volta quando a janela fecha. */
+  private setOpener(opener?: HTMLElement | null): void {
+    const active = document.activeElement;
+    if (opener) this.opener = opener;
+    else if (!this.el.contains(active)) this.opener = active instanceof HTMLElement ? active : null;
+  }
+
+  private setCenter(on: boolean): void {
+    if (on === this.center) return;
+    this.center = on;
+    if (on) this.inbox.start();
+    else {
+      this.inbox.setOpen(null);
+      this.inbox.stop();
+    }
+    this.renderFrame();
+    this.movable.restore();
+  }
+
+  /** Fecha a conversa à vista e guarda o rascunho; quem chama decide se a janela fecha, mostra outra ou volta à lista. */
+  private leave(): void {
+    if (!this.agentId) return;
+    this.agentId = '';
+    this.view++;
+    clearTimeout(this.timer);
+    this.inbox.setOpen(null);
+    this.syncOpen();
+  }
+
+  private show(agentId: string, dest: string, seed?: { item: TaskItem; closed?: string }): void {
     this.agentId = agentId;
-    this.opener = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.readError = '';
     this.loaded = false;
     this.destKey = '';
@@ -323,12 +376,13 @@ export class ClipvilleChatWindow {
     this.view++;
     this.thread().cursor = undefined;
     this.dest = dest;
-    if (this.isTask(dest)) this.seedTask(dest);
+    if (this.isTask(dest)) this.seedTask(dest, seed?.item, seed?.closed);
     this.text.value = this.draft()?.text ?? '';
-    this.clipOpen(true);
+    this.syncOpen();
+    this.el.hidden = false;
+    this.renderFrame();
     this.drawMessages();
     this.render();
-    this.focusInput();
     void this.load();
     void this.loadClosed(agentId);
   }
@@ -353,21 +407,18 @@ export class ClipvilleChatWindow {
   }
 
   close(restoreFocus = true): void {
-    this.agentId = '';
-    this.view++;
-    clearTimeout(this.timer);
-    this.clipOpen(false);
+    this.leave();
+    this.el.hidden = true;
+    this.setCenter(false);
     if (restoreFocus && this.opener?.isConnected) this.opener.focus();
   }
 
-  /** A conversa só conta como aberta (para o aviso "respondeu" não aparecer e para marcar como lida) quando está à vista. */
-  private clipOpen(open: boolean): void {
-    this.syncOpen(open);
-    this.el.hidden = !open;
-  }
-
-  /** Diz à ponte o que está à vista: a conversa ou a tarefa (0.8.3: a tarefa à vista sai do contador "respostas novas"). */
-  private syncOpen(open = !!this.agentId): void {
+  /**
+   * Diz à ponte o que está à vista: a conversa ou a tarefa (0.8.3: a tarefa à vista sai do contador "respostas novas"). Só
+   * conta como aberta, para o aviso "respondeu" não aparecer e para marcar como lida, a que está à vista.
+   */
+  private syncOpen(): void {
+    const open = !!this.agentId;
     const target = this.target();
     clipvilleState.setOpenChat(open && target === CHAT ? this.agentId : '');
     clipvilleState.setOpenTask(open && target !== CHAT ? target : '');
@@ -453,6 +504,7 @@ export class ClipvilleChatWindow {
     if (this.isTask(dest)) this.seedTask(dest);
     this.text.value = this.draft()?.text ?? '';
     if (this.target() !== before) {
+      this.inbox.follow(this.agentId, this.target());
       this.syncOpen();
       this.drawMessages();
       void this.load();
@@ -463,7 +515,7 @@ export class ClipvilleChatWindow {
   private focusInput(): void {
     if (!this.text.disabled && !this.text.closest('[hidden]')) this.text.focus();
     else if (!this.taskNote.hidden) this.taskNote.querySelector('button')?.focus();
-    else this.el.querySelector<HTMLButtonElement>('.ui-term__bar button')?.focus();
+    else this.closeBtn.focus();
   }
 
   /**
@@ -533,11 +585,42 @@ export class ClipvilleChatWindow {
     }
   }
 
+  /** A moldura: a conversa sozinha, ou a central com a lista. Quantas colunas cabem é o estilo que decide (clipville.css). */
+  private renderFrame(): void {
+    const { center } = this;
+    const talking = !!this.agentId;
+    this.el.classList.toggle('is-center', center);
+    this.el.classList.toggle('has-conversation', talking);
+    setHidden(this.centerTitle, !center);
+    setHidden(this.inbox.el, !center);
+    setHidden(this.back, !center || !talking);
+    setHidden(this.who, center && !talking);
+    setHidden(this.main, center && !talking);
+    setHidden(this.pickHint, !center || talking);
+    setText(this.pickHint, this.inbox.isEmpty ? '' : tr('Escolha uma resposta na lista para abrir aqui. Abrir marca como lida.'));
+    setAttr(this.el, 'aria-labelledby', center ? this.centerTitle.id : this.title.id);
+    const label = center ? tr('Fechar a central de mensagens (Esc)') : tr('Fechar conversa (Esc)');
+    setAttr(this.closeBtn, 'aria-label', label);
+    setTitle(this.closeBtn, label);
+  }
+
   render(): void {
+    if (this.center) {
+      const opened = this.agentId && this.isTask(this.dest) ? this.taskThread(this.dest).task : undefined;
+      if (opened?.status) this.inbox.refreshOpen(opened.status, opened.statusLabel);
+      this.inbox.render();
+      this.renderFrame();
+    }
     if (!this.agentId) return;
     const a = this.ctx.agent(this.agentId);
     if (!a?.clipville) {
-      this.close();
+      // O agente saiu do escritório: a conversa fecha, e a central continua aberta na lista.
+      if (!this.center) this.close();
+      else if (this.main.contains(document.activeElement)) this.backToList();
+      else {
+        this.leave();
+        this.render();
+      }
       return;
     }
     const cv = a.clipville;
@@ -679,6 +762,7 @@ export class ClipvilleChatWindow {
     if (!task) return;
     setText(this.taskRef, refWithParent(task.ref, task.parentRef));
     setText(this.taskName, task.title);
+    setTitle(this.taskName, task.title);
     setText(this.taskState, task.statusLabel);
     setHidden(this.taskState, !task.statusLabel);
     this.taskState.classList.toggle('is-closed', !task.open);
@@ -818,7 +902,7 @@ export class ClipvilleChatWindow {
         const fresh = incremental && messages.some((m) => !m.mine);
         if (issueId && latest && (unread || fresh) && latest.id !== thread.readId && !document.hidden && this.target() === CHAT) {
           thread.readId = latest.id;
-          if (!(await clipvilleChatRead(agentId, issueId, latest.id)) && thread.readId === latest.id) thread.readId = undefined;
+          if (!(await clipvilleChatRead(agentId, issueId, latest.id, latest.createdAt)) && thread.readId === latest.id) thread.readId = undefined;
           if (view !== this.view) return;
         }
       } else this.readError = result.text;

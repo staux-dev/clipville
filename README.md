@@ -21,6 +21,11 @@ By [>_ staux](https://staux.dev).
   files (or paste a screenshot) and follow the task in the same window, with a typing indicator while the agent runs.
   Below the agent's status, the chat lists your open requests with that agent and where each one stands, including
   which agent is working on which step.
+- **Message center.** The new replies counter in the top bar opens a list of everything you haven't read yet: chat
+  messages and replies on tasks you asked for. Each row shows who replied, where the task stands (completed, cancelled,
+  working now, waiting for you...), the request it is a step of, and how the reply starts. Open a reply next to the list,
+  or mark it as read without opening it, with undo. Nothing is deleted: it is the same per-person read mark Paperclip
+  sets when you open a task.
 - **Request forms.** A button in a coordinator's panel can open a form you define in the office configuration (key
   `forms`, edited through Export and Import; `habblaud/form-format.js` checks it): fields, sections that show up
   depending on the answers, and files. Sending it creates a task for that agent with the answers

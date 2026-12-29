@@ -3,7 +3,7 @@
 // - botão "Paperclip", na barra de cima, que volta para a página de onde a pessoa veio;
 // - contador "com erro", que só aparece quando há agente com erro;
 // - contador "respostas novas", que só aparece quando um agente respondeu na conversa e você ainda não leu ou, desde a
-//   0.8.3, numa tarefa que você pediu (clicar abre a tarefa na janela);
+//   0.8.3, numa tarefa que você pediu (desde a 0.13.0, clicar abre a central de mensagens, inbox.ts, com todas);
 // - janela "Vida social", ao lado da atividade, com as partidas e apostas dos bonecos;
 // - aviso de login vencido, com botão de recarregar;
 // - crédito "by staux" na tela de abertura;
@@ -33,7 +33,7 @@ import { createAvatar, createAvatarPlaceholder, updateAvatar } from '../ui/avata
 import type { UiComponent, UiContext } from '../ui/context';
 import { h, KeyedList, setAttr, setHidden, setText, setTitle } from '../ui/dom';
 import { formatClock, formatDateTime, formatInt } from '../ui/format';
-import { ICONS } from '../ui/icons';
+import { ICONS, pixelIcon } from '../ui/icons';
 import { waitingAgents } from '../ui/model';
 import { focusPermission, nextPermissionAgent } from '../ui/permission';
 import { clipvilleAgentsNotified, clipvilleNewAgents, clipvilleNotify, clipvillePresence, clipvilleState, type ClipvillePerson } from './adapter';
@@ -42,6 +42,7 @@ import { ClipvilleChatWindow } from './chat-window';
 import { ClipvilleRequestForm } from './request-form';
 import { isOwnPage } from './paperclip-link';
 import { stauxCredit } from './help';
+import { CHAT, unreadCount, unreadItems } from './inbox';
 import { OfficeConfigWindow, openOfficeConfig, type OfficeTab } from './office-config';
 
 /** Quanto a janela "Vida social" pode ocupar, e a largura abaixo da qual ela não aparece. */
@@ -55,8 +56,6 @@ const REORG_KEY = 'clipville:reorganizado';
 const REORG_QUIET_MS = 30_000;
 /** De quanto em quanto tempo, no máximo, procura agente novo sem sala. */
 const NEW_AGENTS_EVERY_MS = 2_000;
-/** O destino "conversa" da janela (chat-window.ts); qualquer outro destino é o id de uma tarefa. */
-const CHAT_DEST = 'chat';
 
 type ReorgBy = 'self' | 'other' | 'load';
 interface ReorgMark {
@@ -233,6 +232,10 @@ class SocialPanel {
 
 /** Quantos rostos aparecem na barra; o resto vira "+N", com os nomes na dica. */
 const PEOPLE_SHOWN = 5;
+/** No celular (até 600 px) os rostos dividem a primeira linha da barra com o logo e o "Paperclip" (clipville.css), e
+ *  cabem dois rostos e o "+N" (0.12.2). */
+const PEOPLE_SHOWN_NARROW = 2;
+let narrow: MediaQueryList | null = null;
 
 const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
 
@@ -282,8 +285,10 @@ class PeopleRow {
 
   render(): void {
     const people = clipvillePresence();
-    this.faces.sync(people.slice(0, PEOPLE_SHOWN));
-    const rest = people.slice(PEOPLE_SHOWN);
+    narrow ??= matchMedia('(max-width: 600px)');
+    const shown = narrow.matches ? PEOPLE_SHOWN_NARROW : PEOPLE_SHOWN;
+    this.faces.sync(people.slice(0, shown));
+    const rest = people.slice(shown);
     setHidden(this.more, rest.length === 0);
     if (rest.length) {
       setText(this.more, `+${formatInt(rest.length)}`);
@@ -292,7 +297,7 @@ class PeopleRow {
       setAttr(this.more, 'aria-label', hint);
     }
     setHidden(this.el, people.length === 0);
-    const count = Math.min(people.length, PEOPLE_SHOWN + 1);
+    const count = Math.min(people.length, shown + 1);
     if (count !== this.count) {
       this.count = count;
       // Os cartões de uso medem a barra só quando as contas ou a janela mudam (ui/usage.ts): um rosto a mais ou a menos
@@ -301,6 +306,18 @@ class PeopleRow {
     }
   }
 }
+
+// ---------------------------------------------------------------- ícones dos números da barra de cima (0.12.2)
+
+/** Desenhados na grade dos ícones do Habblaud (10 pixels, 2 px de tela por pixel), como a mão do "precisa de você". */
+const COUNTER_ICONS: readonly (readonly [string, string])[] = [
+  // Salas: uma porta, com a maçaneta e o chão.
+  ['rooms', pixelIcon(['.########.', '.#......#.', '.#......#.', '.#......#.', '.#......#.', '.#....#.#.', '.#......#.', '.#......#.', '.#......#.', '##########'])],
+  // Agentes: uma pessoa.
+  ['agents', pixelIcon(['...####...', '..######..', '..######..', '..######..', '...####...', '..........', '..######..', '.########.', '##########', '##########'])],
+  // Trabalhando: um notebook com linhas de texto na tela.
+  ['working', pixelIcon(['.########.', '.#......#.', '.#.##...#.', '.#.####.#.', '.#.##...#.', '.#......#.', '.########.', '##########'])],
+];
 
 // ---------------------------------------------------------------- o componente
 
@@ -312,7 +329,6 @@ export class ClipvilleUi implements UiComponent {
   private unreadBtn: HTMLButtonElement;
   private unreadValue: HTMLElement;
   private unreadLabel: HTMLElement;
-  private unreadCursor = 0;
   private social: SocialPanel;
   private loginBanner: HTMLElement;
   private chat: ClipvilleChatWindow;
@@ -371,7 +387,7 @@ export class ClipvilleUi implements UiComponent {
         this.replayBlocked();
         return;
       }
-      if (this.chat.openAgentId) this.chat.close(false);
+      if (this.chat.isOpen) this.chat.close(false);
       this.form.open(agentId, formId, opener);
     });
     window.addEventListener('clipville:open-created', (event) => {
@@ -393,6 +409,16 @@ export class ClipvilleUi implements UiComponent {
     addEventListener('clipville:presence', () => ctx.invalidate());
     addEventListener('clipville:config', () => ctx.invalidate());
 
+    // Os números da barra têm um ícone em cima (0.12.2): o do "precisa de você" (a mão) vem do Habblaud; o dos outros
+    // três entra aqui. O nome do número continua na dica e no leitor de tela (clipville.css).
+    for (const [key, svg] of COUNTER_ICONS) {
+      const counter = parts.topbar.el.querySelector(`.ui-counter--${key}`);
+      if (!counter || counter.querySelector('.ui-counter__icon')) continue;
+      const counterIcon = h('span', { class: 'ui-counter__icon', attrs: { 'aria-hidden': 'true' } });
+      counterIcon.innerHTML = svg;
+      counter.prepend(counterIcon);
+    }
+
     // Contador "com erro": antes do "precisa de você"; some quando não há erro.
     const icon = h('span', { class: 'ui-counter__icon', attrs: { 'aria-hidden': 'true' } });
     icon.innerHTML = ICONS.warn;
@@ -401,13 +427,13 @@ export class ClipvilleUi implements UiComponent {
     const waiting = parts.topbar.el.querySelector('.ui-counter--waiting');
     waiting?.parentElement?.insertBefore(this.errorBtn, waiting);
 
-    // Contador "respostas novas": as mensagens dos agentes que você ainda não leu nas conversas. Clicar abre a conversa
-    // (com mais de um agente, uma de cada vez, a resposta mais antiga primeiro). Some quando não há nada para ler.
+    // Contador "respostas novas": o que os agentes responderam e você ainda não leu, nas conversas e nas tarefas que você
+    // pediu. Clicar abre a central de mensagens, com uma linha para cada. Some quando não há nada para ler.
     const chatIcon = h('span', { class: 'ui-counter__icon', attrs: { 'aria-hidden': 'true' } });
     chatIcon.innerHTML = CHAT_ICON;
     this.unreadValue = h('span', { class: 'ui-counter__value', text: '0' });
     this.unreadLabel = h('span', { class: 'ui-counter__label', text: tr('respostas novas') });
-    this.unreadBtn = h('button', { class: 'ui-counter cv-counter-unread', type: 'button', hidden: true, on: { click: () => this.openNextUnread() } }, chatIcon, this.unreadValue, this.unreadLabel);
+    this.unreadBtn = h('button', { class: 'ui-counter cv-counter-unread', type: 'button', hidden: true, attrs: { 'aria-haspopup': 'dialog' }, on: { click: () => this.chat.openInbox(this.unreadBtn) } }, chatIcon, this.unreadValue, this.unreadLabel);
     this.errorBtn.parentElement?.insertBefore(this.unreadBtn, this.errorBtn);
 
     this.social = new SocialPanel(ctx, parts.feed.el);
@@ -462,18 +488,18 @@ export class ClipvilleUi implements UiComponent {
     setAttr(this.errorBtn, 'aria-label', hint);
 
     // Cada mensagem não lida de conversa conta uma; cada tarefa com resposta não lida conta uma (0.8.3).
-    const items = this.unreadItems();
-    const inChats = items.filter((x) => x.dest === CHAT_DEST).reduce((sum, x) => sum + x.count, 0);
-    const inTasks = items.filter((x) => x.dest !== CHAT_DEST).length;
-    const unread = inChats + inTasks;
+    const items = unreadItems(this.ctx.store.snapshot?.agents ?? []);
+    const unread = unreadCount(items);
+    const inChats = unreadCount(items.filter((x) => x.dest === CHAT));
+    const inTasks = unread - inChats;
     setHidden(this.unreadBtn, unread === 0);
     setText(this.unreadValue, formatInt(unread));
     setText(this.unreadLabel, unread === 1 ? tr('resposta nova') : tr('respostas novas'));
     const unreadHint = unread === 1
-      ? (inTasks ? tr('1 resposta nova numa tarefa que você pediu. Clique para abrir.') : tr('1 resposta nova numa conversa. Clique para abrir.'))
-      : !inTasks ? tr('{0} respostas novas nas conversas. Clique para abrir.', [formatInt(unread)])
-      : !inChats ? tr('{0} respostas novas nas tarefas que você pediu. Clique para abrir uma de cada vez.', [formatInt(unread)])
-      : tr('{0} respostas novas nas conversas e nas tarefas que você pediu. Clique para abrir uma de cada vez.', [formatInt(unread)]);
+      ? (inTasks ? tr('1 resposta nova numa tarefa que você pediu. Clique para abrir a central de mensagens.') : tr('1 resposta nova numa conversa. Clique para abrir a central de mensagens.'))
+      : !inTasks ? tr('{0} respostas novas nas conversas. Clique para abrir a central de mensagens.', [formatInt(unread)])
+      : !inChats ? tr('{0} respostas novas nas tarefas que você pediu. Clique para abrir a central de mensagens.', [formatInt(unread)])
+      : tr('{0} respostas novas nas conversas e nas tarefas que você pediu. Clique para abrir a central de mensagens.', [formatInt(unread)]);
     setTitle(this.unreadBtn, unreadHint);
     setAttr(this.unreadBtn, 'aria-label', unreadHint);
 
@@ -503,7 +529,7 @@ export class ClipvilleUi implements UiComponent {
     this.replay = on;
     clipvilleState.setReplay(on);
     if (on) {
-      if (this.chat.openAgentId) this.chat.close(false);
+      if (this.chat.isOpen) this.chat.close(false);
       if (this.form.isOpen) this.form.close();
       if (this.office.isOpen) this.office.close();
     }
@@ -600,30 +626,6 @@ export class ClipvilleUi implements UiComponent {
     this.ctx.select({ type: 'agent', id: list[i].id }, { focus: true });
   }
 
-  /**
-   * O que tem resposta não lida, da resposta mais antiga para a mais nova: a conversa de cada agente com você e, desde a
-   * 0.8.3, cada tarefa que você pediu (o destino é o id da tarefa, que a janela abre).
-   */
-  private unreadItems(): Array<{ agentId: string; dest: string; count: number; at: number }> {
-    const at = (s?: string): number => (s ? Date.parse(s) || 0 : 0);
-    const out: Array<{ agentId: string; dest: string; count: number; at: number }> = [];
-    for (const a of this.ctx.store.snapshot?.agents ?? []) {
-      const chat = a.clipville?.chat;
-      if (chat && chat.unread > 0) out.push({ agentId: a.id, dest: CHAT_DEST, count: chat.unread, at: at(chat.lastExternalAt) });
-      for (const t of a.clipville?.taskReplies ?? []) out.push({ agentId: a.id, dest: t.id, count: 1, at: at(t.at) });
-    }
-    return out.sort((x, y) => x.at - y.at);
-  }
-
-  private openNextUnread(): void {
-    const list = this.unreadItems();
-    if (!list.length) return;
-    let i = this.unreadCursor % list.length;
-    if (list[i].agentId === this.chat.openAgentId && list[i].dest === this.chat.openDest) i = (i + 1) % list.length;
-    this.unreadCursor = i + 1;
-    this.chat.open(list[i].agentId, list[i].dest, this.unreadBtn);
-  }
-
   private openOrder(): void {
     const id = clipvilleState.orderTarget();
     if (id) this.chat.open(id, 'order', this.newTask);
@@ -638,7 +640,7 @@ export class ClipvilleUi implements UiComponent {
       return;
     }
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Escape' && this.chat.openAgentId) {
+    if (e.key === 'Escape' && this.chat.isOpen) {
       e.preventDefault();
       this.chat.close();
       return;

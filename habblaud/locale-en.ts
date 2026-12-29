@@ -634,6 +634,41 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   'A página está vazia.': 'The page is empty.',
   'Não consegui ler a página no Paperclip. Tente de novo.': "Couldn't read the page in Paperclip. Try again.",
 
+  // Central de mensagens (inbox.ts, chat-window.ts)
+  'Central de mensagens': 'Message center',
+  'Fechar a central de mensagens (Esc)': 'Close the message center (Esc)',
+  'Voltar à lista': 'Back to the list',
+  'Escolha uma resposta na lista para abrir aqui. Abrir marca como lida.': 'Pick a reply from the list to open it here. Opening it marks it as read.',
+  'Respostas por ler': 'Unread replies',
+  '1 resposta nova': '1 new reply',
+  '{0} respostas novas': '{0} new replies',
+  'Marcar todas como lidas': 'Mark all as read',
+  'Marcar como lida': 'Mark as read',
+  // {0} é o número da tarefa ("STA-53") ou "Chat with Ana".
+  'Marcar como lida: {0}': 'Mark as read: {0}',
+  'Conversa com {0}': 'Chat with {0}',
+  'Aberta ao lado': 'Open on the right',
+  // Selos de estado da linha, ao lado dos da tarefa ("concluída", "cancelada"...).
+  conversa: 'chat',
+  'trabalhando agora': 'working now',
+  'espera você': 'waiting for you',
+  'Fechada em {0}': 'Closed on {0}',
+  '1 mensagem nova na conversa': '1 new message in the chat',
+  '{0} mensagens novas na conversa': '{0} new messages in the chat',
+  'Etapa do pedido {0}': 'Step of request {0}',
+  'Seu pedido de {0}': 'Your request, {0}',
+  'Tudo lido. Quando um agente responder, a resposta aparece aqui.': "You're all caught up. When an agent replies, the reply shows up here.",
+  '{0} marcada como lida. Ela continua no Paperclip.': '{0} marked as read. It stays in Paperclip.',
+  '{0} respostas marcadas como lidas. Elas continuam no Paperclip.': '{0} replies marked as read. They stay in Paperclip.',
+  Desfazer: 'Undo',
+  'Devolvendo à lista…': 'Putting it back on the list…',
+  'De volta à lista.': 'Back on the list.',
+  'Não deu para desfazer.': "Couldn't undo.",
+  'Não deu para marcar como lida.': "Couldn't mark it as read.",
+  '{0} de {1} não puderam ser marcadas como lidas.': "{0} of {1} couldn't be marked as read.",
+  'Chegou outra resposta na {0}: ela continua na lista.': 'Another reply came in on {0}: it stays on the list.',
+  'Chegaram outras respostas em {0}: elas continuam na lista.': 'More replies came in on {0}: they stay on the list.',
+
   // Barra de cima, avisos e vida social (ui.ts)
   'Partidas e apostas dos bonecos': "Characters' games and bets",
   'As partidas e as apostas dos bonecos aparecem aqui. É só enfeite: não gasta token.':
@@ -651,11 +686,11 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   'Voltar à página do Paperclip de onde você veio': 'Back to the Paperclip page you came from',
   '1 agente com erro na última rodada. Clique para ir até ele.': '1 agent failed on its last run. Click to go to it.',
   '{0} agentes com erro na última rodada. Clique para ir até cada um.': '{0} agents failed on their last run. Click to go to each one.',
-  '1 resposta nova numa conversa. Clique para abrir.': '1 new reply in a chat. Click to open it.',
-  '{0} respostas novas nas conversas. Clique para abrir.': '{0} new replies in the chats. Click to open them.',
-  '1 resposta nova numa tarefa que você pediu. Clique para abrir.': '1 new reply on a task you requested. Click to open it.',
-  '{0} respostas novas nas tarefas que você pediu. Clique para abrir uma de cada vez.': '{0} new replies on tasks you requested. Click to open them one at a time.',
-  '{0} respostas novas nas conversas e nas tarefas que você pediu. Clique para abrir uma de cada vez.': '{0} new replies in the chats and on tasks you requested. Click to open them one at a time.',
+  '1 resposta nova numa conversa. Clique para abrir a central de mensagens.': '1 new reply in a chat. Click to open the message center.',
+  '{0} respostas novas nas conversas. Clique para abrir a central de mensagens.': '{0} new replies in the chats. Click to open the message center.',
+  '1 resposta nova numa tarefa que você pediu. Clique para abrir a central de mensagens.': '1 new reply on a task you requested. Click to open the message center.',
+  '{0} respostas novas nas tarefas que você pediu. Clique para abrir a central de mensagens.': '{0} new replies on tasks you requested. Click to open the message center.',
+  '{0} respostas novas nas conversas e nas tarefas que você pediu. Clique para abrir a central de mensagens.': '{0} new replies in the chats and on tasks you requested. Click to open the message center.',
   'Nenhum coordenador está disponível neste escritório.': 'No coordinator is available in this office.',
   'Selecione um agente para conversar.': 'Select an agent to chat with.',
   'Ninguém espera a sua decisão agora.': 'Nobody is waiting for your decision right now.',
@@ -711,8 +746,10 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
     "While the agent works on the chat or task the window shows, three dots move below the last message, where the answer will appear. To look at a task that has already ended, pick it in Closed tasks, next to New task: the list has the agent's 5 most recent ones.",
   'Para mandar arquivos, use Anexar, arraste os arquivos para a janela ou cole uma imagem na caixa de texto. Vão até 10 arquivos de até 10 MB por envio (PDF, imagem, áudio, vídeo, texto, planilha, documento e ZIP). O agente recebe os arquivos na mesma rodada.':
     'To send files, use Attach, drag the files into the window or paste an image into the text box. Each send takes up to 10 files of up to 10 MB each (PDF, image, audio, video, text, spreadsheet, document and ZIP). The agent gets the files in the same run.',
-  'Cada mensagem em Conversa pede uma rodada do agente e usa a cota da conta dele. A bolinha no botão Conversar e o contador "respostas novas", na barra de cima, mostram as respostas que você ainda não leu; clicar no contador abre a conversa. O contador conta também a resposta numa tarefa que você pediu (pelo Tarefa nova ou no Paperclip), e aí o clique abre a tarefa. Nova conversa começa outro assunto e mantém o histórico na tela.':
-    'Each message in Chat asks for one of the agent\'s runs and uses its account\'s quota. The dot on the Chat button and the "new replies" counter, in the top bar, show the replies you haven\'t read yet; clicking the counter opens the chat. The counter also counts a reply on a task you requested (through New task or in Paperclip), and then the click opens the task. New chat starts another topic and keeps the history on screen.',
+  'Cada mensagem em Conversa pede uma rodada do agente e usa a cota da conta dele. A bolinha no botão Conversar conta as mensagens dele que você ainda não leu. Nova conversa começa outro assunto e mantém o histórico na tela.':
+    "Each message in Chat asks for one of the agent's runs and uses its account's quota. The dot on the Chat button counts the agent's messages you haven't read yet. New chat starts another topic and keeps the history on screen.",
+  'O contador de respostas novas, na barra de cima, conta o que você ainda não leu nas conversas e nas tarefas que você pediu (pelo Tarefa nova ou no Paperclip). Clicar nele abre a central de mensagens: uma linha para cada resposta, com quem respondeu, o estado do pedido e o começo do texto. Abrir marca como lida; para tirar da lista sem abrir, use Marcar como lida. Nada é apagado: a tarefa e a conversa continuam no Paperclip.':
+    "The new replies counter, in the top bar, counts what you haven't read yet in the chats and on the tasks you requested (through New task or in Paperclip). Clicking it opens the message center: one row for each reply, with who replied, the status of the request and the start of the text. Opening one marks it as read; to take it off the list without opening it, use Mark as read. Nothing is deleted: the task and the chat stay in Paperclip.",
   'A conversa aparece no seu chat. No Paperclip, quem tem acesso à tarefa da conversa pode ver o histórico pelo link dela. Use outro canal para informações privadas.':
     "The conversation shows up in your Paperclip chat. In Paperclip, anyone with access to the chat's task can see the history through its link. Use another channel for private information.",
   'A aprovação de uma publicação é feita no cartão de aprovação, depois de abrir a página do pedido.':

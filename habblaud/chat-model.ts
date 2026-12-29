@@ -89,6 +89,16 @@ export function taskTitle(text: string): string {
   return `${cut}…`;
 }
 
+/**
+ * A hora de uma resposta, em ms (0 sem hora). Nas tarefas o Paperclip manda "2026-12-10T01:58:46.086Z"; na lista de
+ * conversas, o texto do banco ("2026-12-06 16:19:58.685409-03"), que nem todo navegador lê: vira o formato padrão antes.
+ */
+export function pcTime(s: string | null | undefined): number {
+  if (!s) return 0;
+  const standard = s.trim().replace(/^(\d{4}-\d\d-\d\d) /, '$1T').replace(/(\.\d{3})\d+/, '$1').replace(/(:\d\d(?:\.\d+)?[+-]\d\d)$/, '$1:00');
+  return Date.parse(standard) || 0;
+}
+
 export function waitingSince(messages: ChatMessage[]): number | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
