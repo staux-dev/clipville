@@ -29,7 +29,7 @@ Um exemplo. O redator escreve o texto da CAF-37 e para. Duas horas depois, você
 - a sessão ficou longa demais, em alguns programas;
 - alguém usou **Reset Sessions**, no menu do agente no Paperclip.
 
-Nem assim ele começa do zero. O Paperclip entrega um resumo do que está registrado na tarefa, com comentários recentes, decisões e documentos. O resumo tem limite de tamanho, e o agente pode abrir a tarefa para ler o resto. O que se perde é o que ficou só na conversa antiga e ninguém escreveu na tarefa.
+Nem assim ele começa do zero. O agente pode abrir a tarefa e ler o que está registrado nela. Com o Claude Code, o Codex e vários outros, o Paperclip já entrega um resumo, com comentários recentes, decisões e documentos. O que se perde é o que ficou só na conversa antiga e ninguém escreveu na tarefa.
 
 ## Em outra tarefa, a conversa é outra
 

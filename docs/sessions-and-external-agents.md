@@ -29,7 +29,7 @@ Sometimes Paperclip opens a new session on the same task. The most common cases:
 - the session got too long, in some programs;
 - someone used **Reset Sessions**, in the agent's menu in Paperclip.
 
-Even then it doesn't start from zero. Paperclip hands it a summary of what is on record in the task, with recent comments, decisions and documents. The summary has a size limit, and the agent can open the task to read the rest. What gets lost is whatever stayed in the old conversation and nobody wrote in the task.
+Even then it doesn't start from zero. The agent can open the task and read what is on record there. With Claude Code, Codex and several others, Paperclip also hands it a summary, with recent comments, decisions and documents. What gets lost is whatever stayed in the old conversation and nobody wrote in the task.
 
 ## Another task is another conversation
 
