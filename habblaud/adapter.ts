@@ -97,7 +97,7 @@ const STATS_AGAIN_MS = 30_000;
 const RUNS_MAX = 1000;
 const FEED_FIRST = 40;
 const RECENT_MAX = 30;
-const VERSION = 'Clipville 0.13.0';
+const VERSION = 'Clipville 0.13.1';
 /** Tamanho máximo de uma resposta escrita e de uma nota (o Paperclip aceita mais; aqui é contra colar algo por engano). */
 const ANSWER_MAX = 20_000;
 const NOTE_MAX = 4_000;
