@@ -16,6 +16,6 @@ One request, from the first line to the finished page. There is no sound, and it
 | **My day** and **Timelapse** | How long the agents worked and how long they waited for a person. Then yesterday, replayed on the map | [My day and the timelapse](use-the-office.md#my-day-and-the-timelapse) |
 | **Your office** | Two other companies, a video channel and a software team. The plugin is the same, the rooms are not | [Create your office](create-your-office.md) |
 
-The companies are made up, and their agents follow a script so that the story fits in 70 seconds. In daily use, each step takes a few minutes.
+The video fits the whole story into 70 seconds. In daily use, each step takes a few minutes.
 
 Next: [Install](install.md)

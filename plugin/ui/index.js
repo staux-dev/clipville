@@ -128,17 +128,15 @@ export function ClipvilleToolbarButton(props) {
       "data-clipville": "toolbar",
       style: { textDecoration: "none" },
     },
-    // O prédio do Clipville em 9 x 9 pixels (as cores do ícone da tela).
+    // O símbolo do Clipville, a casa que conversa, em 16 x 16 pixels.
     h(
       "svg",
-      { width: 14, height: 14, viewBox: "0 0 9 9", "aria-hidden": "true", style: { imageRendering: "pixelated", flex: "none" } },
-      h("rect", { x: 0, y: 0, width: 9, height: 1, fill: "#7cc8ff" }),
-      h("rect", { x: 1, y: 1, width: 7, height: 8, fill: "#2b3550" }),
-      h("rect", { x: 2, y: 2, width: 2, height: 2, fill: "#ffd36b" }),
-      h("rect", { x: 5, y: 2, width: 2, height: 2, fill: "#ffd36b" }),
-      h("rect", { x: 2, y: 5, width: 2, height: 2, fill: "#ffd36b" }),
-      h("rect", { x: 5, y: 5, width: 2, height: 2, fill: "#7cc8ff" }),
-      h("rect", { x: 0, y: 8, width: 9, height: 1, fill: "#ff8a5b" }),
+      { width: 16, height: 16, viewBox: "0 0 16 16", shapeRendering: "crispEdges", "aria-hidden": "true", style: { flex: "none" } },
+      h("path", { fill: "#171b26", d: "M7 0h2v1h-2zM6 1h1v1h-1zM9 1h1v1h-1zM5 2h1v1h-1zM10 2h1v1h-1zM4 3h1v1h-1zM11 3h1v1h-1zM3 4h1v1h-1zM12 4h1v1h-1zM2 5h1v1h-1zM13 5h1v1h-1zM1 6h1v1h-1zM14 6h1v1h-1zM2 7h1v1h-1zM13 7h1v1h-1zM2 8h1v1h-1zM5 8h2v1h-2zM9 8h2v1h-2zM13 8h1v1h-1zM2 9h1v1h-1zM5 9h2v1h-2zM9 9h2v1h-2zM13 9h1v1h-1zM2 10h1v1h-1zM13 10h1v1h-1zM2 11h1v1h-1zM13 11h1v1h-1zM2 12h1v1h-1zM8 12h1v1h-1zM13 12h1v1h-1zM3 13h3v1h-3zM8 13h5v1h-5zM5 14h1v1h-1zM7 14h1v1h-1zM5 15h2v1h-2z" }),
+      h("path", { fill: "#f4f1ea", d: "M3 7h10v1h-10zM3 8h2v1h-2zM7 8h2v1h-2zM11 8h2v1h-2zM3 9h2v1h-2zM7 9h2v1h-2zM11 9h2v1h-2zM3 10h10v1h-10zM3 11h10v1h-10zM6 12h2v1h-2zM6 13h2v1h-2zM6 14h1v1h-1z" }),
+      h("path", { fill: "#fac665", d: "M7 1h2v1h-2zM6 2h4v1h-4zM5 3h6v1h-6zM4 4h8v1h-8zM3 5h10v1h-10z" }),
+      h("path", { fill: "#d98b2b", d: "M2 6h12v1h-12z" }),
+      h("path", { fill: "#b9b3a6", d: "M3 12h3v1h-3zM9 12h4v1h-4z" }),
     ),
     "Clipville",
   );

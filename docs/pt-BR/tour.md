@@ -16,6 +16,6 @@ Um pedido, da primeira linha até a página pronta. Não tem som, e recomeça so
 | **Meu dia** e **Timelapse** | Quanto tempo os agentes trabalharam e quanto esperaram por uma pessoa. Depois, o dia de ontem repetido no mapa | [Meu dia e o timelapse](use-the-office.md#meu-dia-e-o-timelapse) |
 | **Seu escritório** | Mais duas empresas, um canal de vídeos e uma equipe de software. O plugin é o mesmo, as salas são outras | [Crie o seu escritório](create-your-office.md) |
 
-As empresas são inventadas, e os agentes delas seguem um roteiro para a história caber em 70 segundos. No dia a dia, cada etapa leva alguns minutos.
+O vídeo mostra a história inteira em 70 segundos. No dia a dia, cada etapa leva alguns minutos.
 
 Próximo passo: [Instalação](install.md)
