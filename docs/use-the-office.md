@@ -78,7 +78,7 @@ The number on item 4 counts the replies you haven't read. Click it and each one 
 
 <p align="center"><img src="images/en/my-day-full.png" alt="The My day panel, with the hours of work and the time waiting for a person" width="720"></p>
 
-**My day** (`M`) shows where the time went: how long the agents worked, how long they waited for a person, runs, errors, tokens and cost, by hour, by room and by account. "Actually charged" is real money. "At API prices" is what the same work would cost without a subscription.
+**My day** (`M`) adds up the day: hours of work, time spent waiting for a person, runs, errors, tokens and cost, by hour, by room and by account. "Actually charged" is real money. "At API prices" is what the same work would cost without a subscription.
 
 **Timelapse** (`L`) replays any of the last days on the map, from 60 to 600 times faster. While it plays, answering and sending are turned off, because the office on the screen is from another time.
 

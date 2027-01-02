@@ -78,7 +78,7 @@ O número do item 4 conta as respostas que você ainda não leu. Clique nele e c
 
 <p align="center"><img src="../images/pt-BR/my-day-full.png" alt="O painel Meu dia, com as horas de trabalho e o tempo de espera por uma pessoa" width="720"></p>
 
-O **Meu dia** (`M`) mostra para onde foi o tempo: quanto os agentes trabalharam, quanto esperaram por uma pessoa, as rodadas, os erros, os tokens e o custo, por hora, por sala e por conta. "Cobrado de verdade" é dinheiro mesmo. "Pela tabela da API" é quanto o mesmo trabalho custaria sem assinatura.
+O **Meu dia** (`M`) soma o dia: as horas de trabalho, o tempo de espera por uma pessoa, as rodadas, os erros, os tokens e o custo, por hora, por sala e por conta. "Cobrado de verdade" é dinheiro mesmo. "Pela tabela da API" é quanto o mesmo trabalho custaria sem assinatura.
 
 O **Timelapse** (`L`) repete no mapa qualquer um dos últimos dias, de 60 a 600 vezes mais rápido. Enquanto ele passa, responder e enviar ficam desligados, porque o escritório da tela é de outra hora.
 

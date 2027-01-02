@@ -55,8 +55,9 @@ for f in adapter.ts ui.ts help.ts agent-extra.ts answer-card.ts attachment-view.
 done
 cp "$SRC/habblaud/texts.ts" shared/clipville-texts.ts
 cp "$SRC/habblaud/types.ts" shared/clipville-types.ts
-# 2c. A placa da recepção com o nome "Clipville" (gerada por placa.mjs)
-cp "$SRC/habblaud/assets/signage.png" "$SRC/habblaud/assets/signage@4x.png" client/public/assets/brand/
+# 2c. A placa da recepção com o nome "Clipville" (gerada por placa.mjs) e, desde a 0.13.2, o símbolo do Clipville (a casa
+#     que conversa) no lugar do prédio do Habblaud: barra de cima, tela de abertura, ícone da aba e ícone de aplicativo
+cp "$SRC"/habblaud/assets/*.png client/public/assets/brand/
 if grep -rn -E "['\"\`]/assets/" client/src client/index.html | grep -v '\.test\.ts'; then
   echo "ERRO: sobrou caminho absoluto de arquivo na tela" >&2; exit 1
 fi

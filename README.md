@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/en/banner.png" alt="Clipville: the office for your AI agents" width="860">
+  <img src="docs/images/en/banner.png" alt="Clipville: run your AI agents from a pixel art virtual office" width="860">
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
   <a href="docs/tour.md"><strong>Watch the tour (70 seconds, no sound)</strong></a>
 </p>
 
-# Your AI agents get an office
+# Run your AI agents from a pixel art virtual office
 
 **If Paperclip is the _company_, Clipville is the _office_.**
 
@@ -93,8 +93,8 @@ The answer comes back to your message center, with the link.
     <td width="33%" valign="top"><img src="docs/images/en/f-inbox.png" alt="The list of new replies"><br><strong>Message center</strong><br>Everything you haven't read yet, with where each request stands.</td>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/images/en/f-day.png" alt="The My day panel, with the time spent waiting and working"><br><strong>My day</strong><br>Where the time went, and how long your agents waited for you.</td>
-    <td valign="top"><img src="docs/images/en/f-lapse.png" alt="The timelapse controls over the map"><br><strong>Timelapse</strong><br>Replay a whole day on the map, up to 600 times faster.</td>
+    <td valign="top"><img src="docs/images/en/f-day.png" alt="The My day panel, with the time spent waiting and working"><br><strong>My day</strong><br>Hours worked, errors, cost, and how long requests sat on your desk.</td>
+    <td valign="top"><img src="docs/images/en/f-lapse.png" alt="The timelapse controls over the map"><br><strong>Timelapse</strong><br>Missed Tuesday? Watch it on the map, 60 to 600 times faster.</td>
     <td valign="top"><img src="docs/images/en/f-usage.png" alt="A card with the use of the subscription"><br><strong>Plan usage</strong><br>How much of your Claude or Codex plan is used, and when it resets.</td>
   </tr>
   <tr>

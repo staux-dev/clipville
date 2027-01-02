@@ -56,7 +56,7 @@ The build downloads Habblaud, applies our changes, runs the tests and leaves the
 paperclipai plugin install "$HOME/.clipville/out" --local
 ```
 
-The answer should be `Installed clipville v0.13.1 (ready)`. You can ignore the line about `pnpm dev`: it is for people who write plugins.
+The answer should be `Installed clipville v0.13.2 (ready)`. You can ignore the line about `pnpm dev`: it is for people who write plugins.
 
 **4. Open the office.** Refresh Paperclip and click **Clipville**, at the top of the page:
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/pt-BR/banner.png" alt="Clipville: o escritório dos seus agentes de IA" width="860">
+  <img src="docs/images/pt-BR/banner.png" alt="Clipville: comande seus agentes de IA num escritório virtual em pixel art" width="860">
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
   <a href="docs/pt-BR/tour.md"><strong>Veja o vídeo (70 segundos, sem som)</strong></a>
 </p>
 
-# Seus agentes de IA ganham um escritório
+# Comande seus agentes de IA num escritório virtual em pixel art
 
 **Se o Paperclip é a _empresa_, o Clipville é o _escritório_.**
 
@@ -93,8 +93,8 @@ A resposta volta para a sua central de mensagens, com o link.
     <td width="33%" valign="top"><img src="docs/images/pt-BR/f-inbox.png" alt="A lista de respostas novas"><br><strong>Central de mensagens</strong><br>Tudo o que você ainda não leu, com a situação de cada pedido.</td>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/images/pt-BR/f-day.png" alt="O painel Meu dia, com o tempo de espera e de trabalho"><br><strong>Meu dia</strong><br>Para onde foi o tempo, e quanto os agentes esperaram por você.</td>
-    <td valign="top"><img src="docs/images/pt-BR/f-lapse.png" alt="Os controles do timelapse, em cima do mapa"><br><strong>Timelapse</strong><br>Reveja um dia inteiro no mapa, até 600 vezes mais rápido.</td>
+    <td valign="top"><img src="docs/images/pt-BR/f-day.png" alt="O painel Meu dia, com o tempo de espera e de trabalho"><br><strong>Meu dia</strong><br>Horas de trabalho, erros, custo e quanto tempo os pedidos ficaram parados na sua mesa.</td>
+    <td valign="top"><img src="docs/images/pt-BR/f-lapse.png" alt="Os controles do timelapse, em cima do mapa"><br><strong>Timelapse</strong><br>Perdeu a terça-feira? Assista ao dia no mapa, de 60 a 600 vezes mais rápido.</td>
     <td valign="top"><img src="docs/images/pt-BR/f-usage.png" alt="Um cartão com o uso da assinatura"><br><strong>Uso do plano</strong><br>Quanto do seu plano do Claude ou do Codex já foi, e quando ele renova.</td>
   </tr>
   <tr>
