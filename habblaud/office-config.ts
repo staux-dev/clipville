@@ -852,7 +852,7 @@ export class OfficeConfigWindow {
    */
   private sameAsField(c: OfficeConnection, acc: OfficeAccount | undefined, ro: boolean): HTMLElement | null {
     const all = this.view?.connections ?? [];
-    const others = all.filter((o) => o.id !== c.id && o.provider === c.provider && o.subscription === c.subscription && !this.accountOfId(o.id)?.sameAs);
+    const others = all.filter((o) => o.id !== c.id && o.brand === c.brand && o.subscription === c.subscription && !this.accountOfId(o.id)?.sameAs);
     const current = acc?.sameAs ?? '';
     if (!others.length && !current) return null;
     // Uma conexão que outras apontam para ela não pode apontar para uma terceira (um nível só).
@@ -915,7 +915,7 @@ export class OfficeConfigWindow {
    * instalação, ligar (colar a chave), trocar a chave e desligar. Estes botões gravam na hora, sem o "Salvar".
    */
   private meterBlock(c: OfficeConnection): HTMLElement | null {
-    if (!c.subscription || c.provider === 'codex') return null;
+    if (!c.subscription || c.brand !== 'anthropic') return null;
     const ui = this.meterUi.get(c.id) ?? { open: false, busy: false, msg: '', kind: '' as const };
     this.meterUi.set(c.id, ui);
     const status = h('p', { class: 'cv-office__meter-status', attrs: { 'aria-live': 'polite' } });
