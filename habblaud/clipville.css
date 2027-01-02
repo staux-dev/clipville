@@ -35,6 +35,30 @@
   gap: 1px;
 }
 
+/* A base das paredes da casa fica na linha de base das letras do nome, e só a pontinha do balão passa para baixo (decisão
+   de 02/01/2027): a letra acaba a 21 px do topo do nome, e a parede, a 26 px do topo da casa. Onde o nome some
+   (janela estreita ou muitas contas, as mesmas larguras do Habblaud), a casa volta para o meio da barra. */
+@media (min-width: 1041px) {
+  .cv-root .ui-topbar .ui-brand__mark {
+    align-self: flex-start;
+    margin-top: -5px;
+  }
+}
+
+@media (max-width: 1500px) {
+  .cv-root .ui-topbar:has(.ui-usage-card:nth-child(4)) .ui-brand__mark {
+    align-self: center;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 1140px) {
+  .cv-root .ui-topbar:has(.ui-usage-card:nth-child(3)) .ui-brand__mark {
+    align-self: center;
+    margin-top: 0;
+  }
+}
+
 .cv-root .ui-splash__name .ui-wordmark {
   width: 215px;
   height: 50px;
