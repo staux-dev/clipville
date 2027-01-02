@@ -52,6 +52,7 @@ import { cleanConfig, cleanText, DEFAULT_CONFIG, DEFAULT_FALLBACK, LIMITS, sameN
 import { FORM_LIMITS, siteHosts, type OfficeForm } from './form-format.js';
 import { CHARACTER_LIMITS, cleanAgentKey, cleanCharacter, readCharacters, type StoredCharacter } from './character-format.js';
 import { codexReading, lastUsage, meterReadings, meterStatuses, type MeterStatus, type UsageReading } from './usage-log';
+import { brandOf, engineOf, type Brand } from './engines';
 import { formatClock, formatDateTime } from '../ui/format';
 
 // ------------------------------------------------------------------ parâmetros
@@ -122,7 +123,8 @@ interface PcAgent {
   status: string;
   reportsTo: string | null;
   adapterType: string;
-  adapterConfig?: { model?: string } | null;
+  /** `provider` e `acpxAgent`: o motor de quem roda no "paperclip_runner" (engines.ts). */
+  adapterConfig?: { model?: string; provider?: string; acpxAgent?: string } | null;
   /**
    * A conta de IA do agente. `mode` "responsible_user" (desde a 0.12.0 na tela): sem conexão fixa, cada rodada usa a conta
    * padrão da pessoa responsável por ela (quem pediu a tarefa).
@@ -999,7 +1001,7 @@ function usageAccountOf(a: PcAgent): string | null {
  * dão o mesmo id.
  */
 function usageAccountOfRun(a: PcAgent, r: PcRun | undefined, raw = false): string | null {
-  if (providerOf(a) !== 'claude') return null;
+  if (agentBrand(a) !== 'anthropic') return null;
   // `raw`: o código da própria conexão, sem juntar as marcadas como a mesma assinatura (os números lidos nas rodadas
   // ficam guardados assim, e a tela junta na hora; mudar a configuração vale já na próxima tela).
   const canon = raw ? (id: string): string => id : canonicalConn;
@@ -1103,7 +1105,7 @@ const PERSON_READS_AT_ONCE = 4;
 const personConnMiss = new Set<string>();
 
 const perPerson = (a: PcAgent): boolean => a.runtimeConfig?.aiConnection?.mode === 'responsible_user' && !linkedConnectionId(a);
-const personKey = (userId: string, a: PcAgent): string => `${userId}|${providerOf(a)}|${a.runtimeConfig?.aiConnection?.method ?? ''}`;
+const personKey = (userId: string, a: PcAgent): string => `${userId}|${agentBrand(a)}|${a.runtimeConfig?.aiConnection?.method ?? ''}`;
 
 /** A pessoa responsável por uma rodada (a lista das em andamento pode vir sem ela: vale a da lista de rodadas). */
 function responsibleOf(r: PcRun | undefined): string {
@@ -1681,8 +1683,15 @@ function placeOf(a: { id: string; name: string }): Place {
   return { roomId: GENERAL_ID, roomName: generalName(), slot: rooms.length };
 }
 
+/** O desenho do selo no Habblaud, que só tem dois: o do Codex e o comum ("claude"). O nome do motor vem de engineOf. */
 function providerOf(a: PcAgent): Provider {
-  return a.adapterType.startsWith('codex') ? 'codex' : 'claude';
+  return engineOf(a).id === 'codex' ? 'codex' : 'claude';
+}
+
+/** A empresa da conta de IA do agente: a da conexão ou, se o Paperclip não disse, a do motor. */
+function agentBrand(a: PcAgent): Brand {
+  const link = a.runtimeConfig?.aiConnection;
+  return brandOf(link?.provider ?? connections.find((c) => c.id === link?.connectionId)?.provider, engineOf(a).id);
 }
 
 // ------------------------------------------------------------------ contas de IA
@@ -1692,18 +1701,20 @@ const ACCOUNT_COLORS = ['#f08a3c', '#a77bf3', '#4fd18b', '#7cc8ff', '#ff8fb1', '
 /** A conta de IA de um agente, do jeito que o selo mostra. O id é estável (o da conexão no Paperclip). */
 function accountOf(a: PcAgent): Omit<AccountInfo, 'sessions'> {
   const provider = providerOf(a);
+  const engine = engineOf(a);
+  const brand = agentBrand(a);
   const link = a.runtimeConfig?.aiConnection;
   if (perPerson(a)) {
     // 0.12.0: o agente "de quem pede" mostra a conta da pessoa da rodada em andamento (ou da mais recente). Antes de a
     // ponte saber qual é, um selo cinza que diz isso.
     const run = currentRunOf(a);
     const learned = personConnOf(a, run);
-    if (learned) return connAccount(learned.connId, provider, { method: learned.method || link?.method, name: learned.name, owner: personName(responsibleOf(run)) });
+    if (learned) return connAccount(learned.connId, provider, brand, { method: learned.method || link?.method, name: learned.name, owner: personName(responsibleOf(run)) });
     return {
       ...(provider === 'codex' ? { provider } : {}),
       configDir: '',
       usageStatus: 'disabled' as const,
-      id: `cv:${provider}:quem-pede`,
+      id: `cv:${engine.id}:quem-pede`,
       short: '?',
       name: tr('Conta de quem pede'),
       email: tr('cada rodada usa a conta de quem pediu a tarefa'),
@@ -1711,30 +1722,30 @@ function accountOf(a: PcAgent): Omit<AccountInfo, 'sessions'> {
     };
   }
   const conn = link?.connectionId ? connections.find((c) => c.id === link.connectionId) : undefined;
-  if (conn) return connAccount(conn.id, provider, {});
+  if (conn) return connAccount(conn.id, provider, brand, {});
   // 0.9.2: a conta pessoal de outra pessoa não vem na lista de conexões de quem abre a tela (no Paperclip, só o dono a
   // vê), mas o agente diz o código dela. Com o código, a conta é a mesma das outras telas: o nome da configuração e os
   // números do medidor casam.
   const linked = linkedConnectionId(a);
-  if (linked) return connAccount(linked, provider, { method: link?.method });
+  if (linked) return connAccount(linked, provider, brand, { method: link?.method });
   // O Paperclip não disse a conexão (ou quem abriu a tela não tem permissão de ver as conexões): nome genérico.
   const method = link?.method;
-  const name = method === 'subscription' ? tr('Assinatura {0}', [provider === 'codex' ? 'ChatGPT' : 'Claude']) : method === 'api_key' ? apiName(provider) : provider === 'codex' ? 'Codex' : 'Claude';
-  return { ...(provider === 'codex' ? { provider } : {}), configDir: '', usageStatus: 'disabled' as const, id: `cv:${provider}:${method ?? 'padrao'}`, short: provider === 'codex' ? 'X' : 'C', name, color: '#8b98b3' };
+  const name = method === 'subscription' ? tr('Assinatura {0}', [planName(brand) || engine.name]) : method === 'api_key' ? apiName(brand) : engine.name;
+  return { ...(provider === 'codex' ? { provider } : {}), configDir: '', usageStatus: 'disabled' as const, id: `cv:${engine.id}:${method ?? 'padrao'}`, short: engine.short, name, color: '#8b98b3' };
 }
 
 /**
  * O selo de uma conexão: o nome, a letra e a cor da configuração, ou os que a tela monta sozinha. Com `sameAs` na
  * configuração (0.12.0), vale a outra conexão: o id, o nome, a letra e a cor dela.
  */
-function connAccount(connId: string, provider: Provider, hint: { method?: string; name?: string; owner?: string }): Omit<AccountInfo, 'sessions'> {
+function connAccount(connId: string, provider: Provider, brand: Brand, hint: { method?: string; name?: string; owner?: string }): Omit<AccountInfo, 'sessions'> {
   const id = canonicalConn(connId);
   const cfg = accountCfg(id);
   // O nome automático vem da conexão que vale ou, se quem abre a tela não a vê, da que o agente usa.
   const visible = connections.find((c) => c.id === id) ?? connections.find((c) => c.id === connId);
   const method = visible?.method ?? hint.method;
   const note = method === 'subscription' ? tr('assinatura') : method === 'api_key' ? tr('chave de API') : '';
-  const auto = visible ? autoAccount(visible, provider) : hiddenAccount(id, provider, method, hint);
+  const auto = visible ? autoAccount(visible, brand) : hiddenAccount(id, brand, method, hint);
   return {
     ...(provider === 'codex' ? { provider } : {}),
     configDir: '',
@@ -1748,27 +1759,41 @@ function connAccount(connId: string, provider: Provider, hint: { method?: string
 }
 
 /** O nome, a letra e a cor de uma conexão que quem abre a tela não vê (a conta pessoal de outra pessoa). */
-function hiddenAccount(id: string, provider: Provider, method: string | undefined, hint: { name?: string; owner?: string }): { name: string; short: string; color: string } {
-  const plan = provider === 'codex' ? 'ChatGPT' : 'Claude';
+function hiddenAccount(id: string, brand: Brand, method: string | undefined, hint: { name?: string; owner?: string }): { name: string; short: string; color: string } {
+  const plan = planName(brand) || tr('de IA');
   const owner = (hint.owner ?? '').trim();
-  if (!owner) return { name: method === 'subscription' ? tr('Assinatura {0}', [plan]) : method === 'api_key' ? apiName(provider) : hint.name || plan, short: provider === 'codex' ? 'X' : 'C', color: '#8b98b3' };
-  const name = method === 'api_key' ? `${apiName(provider)} (${owner})` : tr('Assinatura {0} de {1}', [plan, owner]);
+  if (!owner) return { name: method === 'subscription' ? tr('Assinatura {0}', [plan]) : method === 'api_key' ? apiName(brand) : hint.name || planName(brand) || tr('Conta de IA'), short: brand === 'openai' ? 'X' : planName(brand)[0] ?? '?', color: '#8b98b3' };
+  const name = method === 'api_key' ? `${apiName(brand)} (${owner})` : tr('Assinatura {0} de {1}', [plan, owner]);
   const short = (/[\p{L}\p{N}]/u.exec(owner)?.[0] ?? '?').toUpperCase();
   return { name, short, color: ACCOUNT_COLORS[Math.abs(hash32(id)) % ACCOUNT_COLORS.length] };
 }
 
 /** O nome, a letra e a cor que a tela monta sozinha para uma conexão, quando a configuração não diz outros. */
-function autoAccount(conn: PcConnection, provider: Provider): { name: string; short: string; color: string } {
+function autoAccount(conn: PcConnection, agentsBrand: Brand): { name: string; short: string; color: string } {
   const subscription = conn.method === 'subscription';
   const owner = (conn.ownerName ?? '').trim();
-  const plan = provider === 'codex' ? 'ChatGPT' : 'Claude';
-  const name = subscription ? (owner ? tr('Assinatura {0} de {1}', [plan, owner]) : tr('Assinatura {0}', [plan])) : apiName(provider);
+  const brand = brandOf(conn.provider) || agentsBrand;
+  const plan = planName(brand) || tr('de IA');
+  const name = subscription ? (owner ? tr('Assinatura {0} de {1}', [plan, owner]) : tr('Assinatura {0}', [plan])) : apiName(brand);
   const short = (/[\p{L}\p{N}]/u.exec(subscription ? owner || name : 'A')?.[0] ?? '?').toUpperCase();
   const index = Math.max(0, connections.findIndex((c) => c.id === conn.id));
   return { name, short, color: ACCOUNT_COLORS[index % ACCOUNT_COLORS.length] };
 }
 
-const apiName = (provider: Provider): string => (provider === 'codex' ? tr('API da OpenAI') : tr('API da Anthropic'));
+const PLAN_NAMES: Record<Brand, string> = { anthropic: 'Claude', openai: 'ChatGPT', xai: 'Grok', google: 'Google', openrouter: 'OpenRouter', github: 'GitHub Copilot', '': '' };
+const planName = (brand: Brand): string => PLAN_NAMES[brand];
+
+function apiName(brand: Brand): string {
+  switch (brand) {
+    case 'anthropic': return tr('API da Anthropic');
+    case 'openai': return tr('API da OpenAI');
+    case 'xai': return tr('API da xAI');
+    case 'google': return tr('API do Google');
+    case 'openrouter': return tr('API do OpenRouter');
+    case 'github': return tr('API do GitHub');
+    default: return tr('Chave de API');
+  }
+}
 
 /** Desde quando cada agente está no estado atual (para o "há 3 min" da tela). */
 const since = new Map<string, { status: AgentStatus | 'paused'; at: number }>();
@@ -3231,6 +3256,8 @@ export interface OfficeConnection {
   subscription: boolean;
   owner: string;
   provider: Provider;
+  /** A empresa da conta: só a assinatura do Claude ("anthropic") tem o medidor de uso. */
+  brand: Brand;
   agents: number;
   auto: { name: string; short: string; color: string };
   /**
@@ -3282,8 +3309,9 @@ export function clipvilleOffice(): OfficeView {
   const learned = new Map<string, OfficeConnection>();
   const live = agents.filter((a) => a.status !== 'terminated');
   for (const [key, pcn] of personConns) {
-    const [user, provider] = key.split('|') as [string, Provider];
-    const users = live.filter((a) => perPerson(a) && providerOf(a) === provider).length;
+    const [user, brand] = key.split('|') as [string, Brand];
+    const provider: Provider = brand === 'openai' ? 'codex' : 'claude';
+    const users = live.filter((a) => perPerson(a) && agentBrand(a) === brand).length;
     if (!users) continue;
     const seen = learned.get(pcn.connId);
     if (seen) continue;
@@ -3295,15 +3323,20 @@ export function clipvilleOffice(): OfficeView {
       subscription: (visible?.method ?? pcn.method) === 'subscription',
       owner: owner || (visible?.ownerName ?? '').trim(),
       provider,
+      brand,
       agents: users,
-      auto: visible ? autoAccount(visible, provider) : hiddenAccount(pcn.connId, provider, pcn.method, { name: pcn.name, owner }),
+      auto: visible ? autoAccount(visible, brand) : hiddenAccount(pcn.connId, brand, pcn.method, { name: pcn.name, owner }),
       perPerson: true,
     });
   }
   // O nome automático depende do motor do agente que usa a conexão (o mesmo que o selo mostra).
   const providerOfConn = (c: PcConnection): Provider => {
     const user = agents.find((a) => a.status !== 'terminated' && a.runtimeConfig?.aiConnection?.connectionId === c.id);
-    return user ? providerOf(user) : /openai|codex|chatgpt/i.test(c.provider ?? '') ? 'codex' : 'claude';
+    return user ? providerOf(user) : brandOf(c.provider) === 'openai' ? 'codex' : 'claude';
+  };
+  const brandOfConn = (c: PcConnection): Brand => {
+    const user = agents.find((a) => a.status !== 'terminated' && a.runtimeConfig?.aiConnection?.connectionId === c.id);
+    return brandOf(c.provider) || (user ? agentBrand(user) : '');
   };
   return {
     state: configState,
@@ -3334,9 +3367,10 @@ export function clipvilleOffice(): OfficeView {
         .filter((c) => counts.has(c.id))
         .map((c): OfficeConnection => {
           const provider = providerOfConn(c);
+          const brand = brandOfConn(c);
           const per = learned.get(c.id);
           learned.delete(c.id);
-          return { id: c.id, name: c.name, subscription: c.method === 'subscription', owner: (c.ownerName ?? '').trim(), provider, agents: (counts.get(c.id) ?? 0) + (per?.agents ?? 0), auto: autoAccount(c, provider) };
+          return { id: c.id, name: c.name, subscription: c.method === 'subscription', owner: (c.ownerName ?? '').trim(), provider, brand, agents: (counts.get(c.id) ?? 0) + (per?.agents ?? 0), auto: autoAccount(c, brand) };
         }),
       ...learned.values(),
     ],

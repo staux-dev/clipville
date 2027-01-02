@@ -320,6 +320,13 @@ export const CLIPVILLE_EN: Readonly<Record<string, string>> = {
   'Assinatura {0} de {1}': "{1}'s {0} subscription",
   'API da OpenAI': 'OpenAI API',
   'API da Anthropic': 'Anthropic API',
+  'API da xAI': 'xAI API',
+  'API do Google': 'Google API',
+  'API do OpenRouter': 'OpenRouter API',
+  'API do GitHub': 'GitHub API',
+  'Chave de API': 'API key',
+  'de IA': 'AI',
+  'Conta de IA': 'AI account',
 
   // Estado das tarefas, papéis e o que o agente faz agora (adapter.ts)
   'na fila': 'queued',

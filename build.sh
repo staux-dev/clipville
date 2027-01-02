@@ -49,7 +49,7 @@ git apply --whitespace=nowarn "$PATCH"
 mkdir -p client/src/clipville
 for f in adapter.ts ui.ts help.ts agent-extra.ts answer-card.ts attachment-view.ts md-lite.ts paperclip-link.ts chat-model.ts chat-parts.ts chat-window.ts inbox.ts \
   office-config.ts office-format.js office-format.d.ts character-format.js character-format.d.ts locale-en.ts clipville.css \
-  staux-credito.html history.ts history.test.ts day-extra.ts usage-log.ts usage-log.test.ts \
+  staux-credito.html history.ts history.test.ts day-extra.ts usage-log.ts usage-log.test.ts engines.ts engines.test.ts \
   form-format.js form-format.d.ts request-form.ts; do
   cp "$SRC/habblaud/$f" "client/src/clipville/$f"
 done
@@ -77,7 +77,7 @@ docker run --rm --user 0:0 \
     node --test --test-reporter=dot /src/meter/meter.test.mjs /src/plugin/worker.test.mjs
     node --test --test-reporter=dot /src/habblaud/form-format.test.mjs /src/habblaud/office-format.test.mjs
     npm ci --include=dev --ignore-scripts --no-audit --no-fund --loglevel=error
-    ./node_modules/.bin/vitest run client/src/clipville/history.test.ts client/src/clipville/usage-log.test.ts
+    ./node_modules/.bin/vitest run client/src/clipville/history.test.ts client/src/clipville/usage-log.test.ts client/src/clipville/engines.test.ts
     ./node_modules/.bin/tsc --noEmit -p tsconfig.json
     ./node_modules/.bin/vite build --config vite.config.ts --base ./ --logLevel warn
     ./node_modules/.bin/esbuild /src/plugin/worker.src.js --bundle --platform=node --format=esm --target=node24 \
