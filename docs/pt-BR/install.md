@@ -56,7 +56,7 @@ A montagem baixa o Habblaud, aplica as nossas mudanças, roda os testes e deixa 
 paperclipai plugin install "$HOME/.clipville/out" --local
 ```
 
-A resposta deve ser `Installed clipville v0.13.0 (ready)`. Pode ignorar a linha sobre `pnpm dev`: ela é para quem escreve extensões.
+A resposta deve ser `Installed clipville v0.13.1 (ready)`. Pode ignorar a linha sobre `pnpm dev`: ela é para quem escreve extensões.
 
 **4. Abra o escritório.** Recarregue o Paperclip e clique em **Clipville**, no alto da página:
 

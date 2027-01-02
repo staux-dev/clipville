@@ -534,7 +534,7 @@ const plugin = definePlugin({
       return { ok: true, people, usage: await usageFor(who.companyId, now), meters: meterStatus(who.companyId) };
     });
 
-    ctx.logger.info("Clipville 0.13.0 pronto: guarda a configuração do escritório e os bonecos, sabe quem está com o Clipville aberto e mede o uso das contas de assinatura ligadas ao medidor; a tela lê o Paperclip pelo navegador de quem abre a página.");
+    ctx.logger.info("Clipville 0.13.1 pronto: guarda a configuração do escritório e os bonecos, sabe quem está com o Clipville aberto e mede o uso das contas de assinatura ligadas ao medidor; a tela lê o Paperclip pelo navegador de quem abre a página.");
   },
   // 0.10.0: a configuração da extensão mudou (alguém ligou, trocou ou desligou o medidor) ou chegou na partida do
   // processo. Sem este gancho, o Paperclip reiniciaria o processo a cada mudança, e a presença (só na memória) se perderia.
