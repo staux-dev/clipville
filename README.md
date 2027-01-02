@@ -191,6 +191,7 @@ Refresh Paperclip and click **Clipville** at the top of the page. Installing on 
 | [Install](docs/install.md) | On your computer or on a server, updating, removing and fixing what went wrong |
 | [Create your office](docs/create-your-office.md) | From the first agent to the first approved task, with instructions you can copy |
 | [Use the office](docs/use-the-office.md) | Every button of the screen, the shortcuts and the phone |
+| [Sessions and external agents](docs/sessions-and-external-agents.md) | What an agent remembers between tasks, and how to bring in Grok Bot, Hermes and others |
 | [Reference](docs/reference.md) | Configuration file, request forms, approval pages, usage meter and security |
 
 ## FAQ
