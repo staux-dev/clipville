@@ -27,7 +27,7 @@ Paperclip is the company. Clipville is the office where you see it. This page ex
 | **Agent** | An AI worker: a job, instructions, a model and a boss | A character with a desk |
 | **Task** | A piece of work with a number, such as PIX-37, and one owner at a time | The label over the character: "Working on PIX-37" |
 | **Step** | A task that one agent creates for another, under yours | `PIX-38 [@PIX-37]`: PIX-38 is a step of your request PIX-37 |
-| **Run** | A short work session. The agent wakes up, works, writes the result and stops | The character sits down and types |
+| **Run** | A short stretch of work. The agent wakes up, works, writes the result and stops | The character sits down and types |
 | **Question or approval** | The agent needs a person and stops there | The raised hand |
 | **Budget** | A monthly limit of money per agent. At the limit, Paperclip pauses it. Work paid by a subscription counts as zero | The "Paused" sign |
 | **Routine** | A task that Paperclip creates by itself on a schedule | One more task on the map |
@@ -69,4 +69,5 @@ Creating agents, writing their instructions, budgets, permissions and connection
 
 - [Install both](install.md)
 - [Create your office](create-your-office.md)
+- [What an agent remembers between tasks](sessions-and-external-agents.md)
 - More about Paperclip in [its own documentation](https://docs.paperclip.ing): the [agents it can run](https://docs.paperclip.ing/reference/adapters/overview/), [costs and budgets](https://docs.paperclip.ing/guides/day-to-day/costs/) and [approvals](https://docs.paperclip.ing/guides/day-to-day/approvals/)

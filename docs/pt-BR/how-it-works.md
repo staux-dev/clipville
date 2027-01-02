@@ -27,7 +27,7 @@ O Paperclip é a empresa. O Clipville é o escritório onde você enxerga essa e
 | **Agente** | Um trabalhador de IA: função, instruções, modelo e chefe | Um personagem com mesa |
 | **Tarefa** | Um trabalho com número, como CAF-37, e um responsável por vez | A placa em cima do personagem: "Trabalhando na CAF-37" |
 | **Etapa** | Uma tarefa que um agente cria para outro, dentro da sua | `CAF-38 [@CAF-37]`: a CAF-38 é uma etapa do seu pedido, a CAF-37 |
-| **Rodada** | Uma sessão curta de trabalho. O agente acorda, trabalha, escreve o resultado e para | O personagem senta e digita |
+| **Rodada** | Um período curto de trabalho. O agente acorda, trabalha, escreve o resultado e para | O personagem senta e digita |
 | **Pergunta ou aprovação** | O agente precisa de uma pessoa e para ali | A mão levantada |
 | **Orçamento** | Um limite de dinheiro por mês para cada agente. Quando chega nele, o Paperclip pausa o agente. Trabalho pago pela assinatura conta como zero | O aviso "Pausado" |
 | **Rotina** | Uma tarefa que o Paperclip cria sozinho, com dia e hora marcados | Mais uma tarefa no mapa |
@@ -69,4 +69,5 @@ Criar agentes, escrever as instruções, definir orçamentos, permissões e cone
 
 - [Instalar os dois](install.md)
 - [Criar o seu escritório](create-your-office.md)
+- [O que um agente lembra entre as tarefas](sessions-and-external-agents.md)
 - Mais sobre o Paperclip na [documentação dele](https://docs.paperclip.ing), em inglês: os [agentes que ele roda](https://docs.paperclip.ing/reference/adapters/overview/), [custos e orçamentos](https://docs.paperclip.ing/guides/day-to-day/costs/) e [aprovações](https://docs.paperclip.ing/guides/day-to-day/approvals/)

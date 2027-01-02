@@ -191,6 +191,7 @@ Recarregue o Paperclip e clique em **Clipville**, no alto da página. Vai instal
 | [Instalação](docs/pt-BR/install.md) | No computador ou num servidor, como atualizar, remover e resolver o que deu errado |
 | [Crie o seu escritório](docs/pt-BR/create-your-office.md) | Do primeiro agente à primeira tarefa aprovada, com instruções para copiar |
 | [Use o escritório](docs/pt-BR/use-the-office.md) | Cada botão da tela, os atalhos e o celular |
+| [Sessões e agentes externos](docs/pt-BR/sessions-and-external-agents.md) | O que um agente lembra entre as tarefas e como trazer o Grok Bot, o Hermes e outros |
 | [Referência](docs/pt-BR/reference.md) | Arquivo de configuração, formulários, aprovação com página, medidor de uso e segurança |
 
 ## Perguntas frequentes
